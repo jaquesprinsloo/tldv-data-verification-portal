@@ -3,6 +3,8 @@ import {
   RegistrationSchema,
   UNDERTAKING_VERSION,
   complianceAllowsAccess,
+  CLIENT_PROFILE_RETENTION,
+  PRIVACY_CONTACT,
 } from "./clientCompliancePolicy";
 const valid = {
   first_name: "Thabo",
@@ -21,6 +23,12 @@ const valid = {
   language: "en-ZA",
 };
 describe("client profile undertaking rules", () => {
+  it("deletes personal registration information when the authorised appointment ends", () => {
+    expect(CLIENT_PROFILE_RETENTION).toBe("delete_when_authorised_appointment_ends");
+  });
+  it("uses the confirmed Information Officer email", () => {
+    expect(PRIVACY_CONTACT).toBe("admin@tldv.co.za");
+  });
   it("blocks client access until verified and approved", () => {
     for (const status of [undefined, "pending", "rejected"])
       expect(complianceAllowsAccess(["client_facing"], status)).toBe(false);

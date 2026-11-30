@@ -1,4 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.95.0";
+import { purgeClientProfileData } from "../_shared/purge-client-profile-data.ts";
+import { z } from "npm:zod@3.25.76";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,7 +13,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { userId } = await req.json();
+    const { userId } = z.object({ userId: z.string().uuid() }).parse(await req.json());
 
     if (!userId) {
       return new Response(
@@ -86,6 +88,12 @@ Deno.serve(async (req) => {
       );
     }
 
+    // Disable access first: a failed purge must never leave the departing holder signed in.
+    const { error: disableError } = await supabaseAdmin.auth.admin.updateUserById(userId, { ban_duration: '876000h' });
+    if (disableError && !/not found/i.test(disableError.message)) throw new Error('Unable to disable the profile. Nothing was deleted.');
+    const { error: revokeApprovalError } = await supabaseAdmin.from('client_profile_compliance').update({ status: 'rejected', review_note: 'Appointment ended; profile deletion in progress.' }).eq('user_id', userId).in('status', ['approved', 'pending']);
+    if (revokeApprovalError) throw new Error('Profile login disabled but access approval could not be revoked. Retry deletion.');
+
     // Purge private registration files before the profile cascade removes their references.
     const pendingFolders = [String(userId)];
     const complianceFiles: string[] = [];
@@ -106,6 +114,7 @@ Deno.serve(async (req) => {
       const { error: removeError } = await supabaseAdmin.storage.from('client-profile-compliance').remove(complianceFiles.slice(i, i + 100));
       if (removeError) throw new Error('Could not remove private registration files. Profile was not deleted.');
     }
+    await purgeClientProfileData(supabaseAdmin, userId);
 
     // Auth deletion cascades the profile and signed registration records.
     const { error: authFirstError } = await supabaseAdmin.auth.admin.deleteUser(userId);

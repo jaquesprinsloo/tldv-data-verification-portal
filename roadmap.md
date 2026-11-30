@@ -18,4 +18,6 @@
 - [ ] Confirm client code delivery and complete sign-in after publishing with a client-facing inbox.
 - [x] Add mandatory client-facing POPIA undertaking, identity upload, signature evidence, and master profile retrieval; verified real mock signing, PDF/ID download, blocked direct reads, master approval and client access. Temporary test profile and files removed.
 - [x] Name Jaques Prinsloo as Information Officer, retaining the existing privacy email.
-- [ ] Await Information Officer confirmation of post-access retention periods and legal review of the undertaking; no timed retention purge is configured without that policy.
+- [ ] Legal review of the undertaking remains with the Information Officer; retention is confirmed as deletion when the authorised appointment ends.
+
+- [x] Apply confirmed appointment-end deletion policy and admin@tldv.co.za privacy contact to versioned client registration; master End appointment action purges personal evidence and activity records after disabling access.

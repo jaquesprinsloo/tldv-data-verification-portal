@@ -232,6 +232,10 @@ export const ProfileDetailsDialog = ({
 
   const handleRoleToggle = async (role: AppRole, checked: boolean) => {
     if (!profile) return;
+    if (role === "client_facing" && !checked) {
+      toast.info("When the authorised appointment ends, use End appointment to permanently delete this person's profile and personal records.");
+      return;
+    }
     setIsSavingRoles(true);
 
     try {
@@ -333,11 +337,12 @@ export const ProfileDetailsDialog = ({
                     disabled={isDeleting}
                   >
                     <Trash2 className="w-4 h-4" />
+                    {roles.includes("client_facing") && <span className="ml-2">End appointment</span>}
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent className="bg-black border-2 border-red-600">
                   <AlertDialogHeader>
-                    <AlertDialogTitle className="text-white">Delete Admin Profile</AlertDialogTitle>
+                    <AlertDialogTitle className="text-white">{roles.includes("client_facing") ? "End appointment and delete profile" : "Delete Admin Profile"}</AlertDialogTitle>
                     <AlertDialogDescription className="text-gray-400">
                       <div className="space-y-3">
                         <p>
@@ -345,7 +350,7 @@ export const ProfileDetailsDialog = ({
                         </p>
                         <div className="p-3 bg-yellow-600/10 border border-yellow-600/50 rounded-lg">
                           <p className="text-yellow-400 text-sm">
-                            <strong>Note:</strong> This will permanently delete the admin profile, their roles, permissions, account access, signed registration undertakings, identity copies, signatures and registration audit evidence. Other operational documents and reports will remain in the system.
+                            <strong>Note:</strong> This will immediately revoke login access and permanently delete the person's profile, roles, permissions, account access, signed registration undertakings, identity details and copies, signatures, digital signing evidence and profile activity records. Operational screening documents and reports belonging to other candidates will remain in the system. Confirm this when the person is no longer appointed to the position requiring access.
                           </p>
                         </div>
                         <p className="text-red-400 font-medium">
@@ -363,7 +368,7 @@ export const ProfileDetailsDialog = ({
                       disabled={isDeleting}
                       className="bg-red-600 hover:bg-red-700 text-white"
                     >
-                      {isDeleting ? "Deleting..." : "Delete Profile"}
+                      {isDeleting ? "Deleting..." : roles.includes("client_facing") ? "End appointment and delete" : "Delete Profile"}
                     </AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>
