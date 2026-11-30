@@ -216,6 +216,17 @@ export const ProfileManagement = () => {
     queryClient.invalidateQueries({ queryKey: ['admin-profiles'] });
   };
 
+  const handleProfileDeleted = (userId: string) => {
+    // Remove the row synchronously so it cannot be opened while the refresh is in flight.
+    queryClient.setQueryData<Profile[]>(['admin-profiles'], (current) =>
+      current?.filter((item) => item.id !== userId) ?? []
+    );
+    setSelectedProfile((current) => current?.id === userId ? null : current);
+    setTrailFor((current) => current?.id === userId ? null : current);
+    setDialogOpen(false);
+    queryClient.invalidateQueries({ queryKey: ['admin-profiles'] });
+  };
+
   const handleResendCredentials = async (e: React.MouseEvent, profile: Profile) => {
     e.stopPropagation(); // Prevent opening the profile dialog
     
@@ -571,6 +582,7 @@ export const ProfileManagement = () => {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onUpdate={handleDialogUpdate}
+        onDeleted={handleProfileDeleted}
       />
     </div>
   );

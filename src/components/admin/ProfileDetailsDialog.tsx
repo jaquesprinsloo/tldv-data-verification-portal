@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { FunctionsHttpError } from "@supabase/supabase-js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useUserPermissions, PERMISSION_KEYS, PERMISSION_LABELS, PermissionKey } from "@/hooks/usePermissions";
@@ -32,15 +33,27 @@ interface ProfileDetailsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onUpdate: () => void;
+  onDeleted: (userId: string) => void;
 }
 
 type AppRole = "admin" | "master_admin" | "client_facing";
+
+const readFunctionError = async (error: unknown, data: unknown, fallback: string) => {
+  const dataError = (data as { error?: unknown } | null)?.error;
+  if (typeof dataError === "string" && dataError) return dataError;
+  if (error instanceof FunctionsHttpError) {
+    const body = await error.context.json().catch(() => null) as { error?: unknown } | null;
+    if (typeof body?.error === "string" && body.error) return body.error;
+  }
+  return error instanceof Error ? error.message : fallback;
+};
 
 export const ProfileDetailsDialog = ({
   profile,
   open,
   onOpenChange,
   onUpdate,
+  onDeleted,
 }: ProfileDetailsDialogProps) => {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -171,7 +184,7 @@ export const ProfileDetailsDialog = ({
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error("Not authenticated");
 
-      const { error } = await supabase.functions.invoke('update-admin-profile', {
+      const response = await supabase.functions.invoke('update-admin-profile', {
         body: {
           userId: profile.id,
           fullName,
@@ -182,7 +195,17 @@ export const ProfileDetailsDialog = ({
         }
       });
 
-      if (error) throw error;
+      const responseError = response.error || (response.data as { error?: unknown } | null)?.error
+        ? await readFunctionError(response.error, response.data, "Failed to update profile")
+        : "";
+      if (responseError) {
+        if (/user not found/i.test(responseError)) {
+          onDeleted(profile.id);
+          toast.info("This profile was already deleted and has been removed from the list.");
+          return;
+        }
+        throw new Error(responseError);
+      }
 
       toast.success("Profile updated successfully");
       onUpdate();
@@ -296,19 +319,20 @@ export const ProfileDetailsDialog = ({
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error("Not authenticated");
 
-      const { data, error } = await supabase.functions.invoke('delete-admin-profile', {
+      const response = await supabase.functions.invoke('delete-admin-profile', {
         body: { userId: profile.id },
         headers: {
           Authorization: `Bearer ${session.access_token}`
         }
       });
 
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
+      const responseError = response.error || (response.data as { error?: unknown } | null)?.error
+        ? await readFunctionError(response.error, response.data, "Failed to delete profile")
+        : "";
+      if (responseError) throw new Error(responseError);
 
       toast.success("Profile deleted successfully");
-      onOpenChange(false);
-      onUpdate();
+      onDeleted(profile.id);
     } catch (error: any) {
       console.error("Error deleting profile:", error);
       toast.error(error.message || "Failed to delete profile");
