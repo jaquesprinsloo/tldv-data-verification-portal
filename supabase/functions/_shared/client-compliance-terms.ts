@@ -1,6 +1,6 @@
-export const UNDERTAKING_VERSION = "2026-11-30-v2";
+export const UNDERTAKING_VERSION = "2026-11-30-v3";
 export const CLIENT_PROFILE_RETENTION = "delete_when_authorised_appointment_ends";
-export const PRIVACY_CONTACT = "admin@tldv.co.za";
+export const PRIVACY_CONTACT = "jprinsloo-enquiry@outlook.com";
 export const INFORMATION_OFFICER = "Jaques Prinsloo";
 export const UNDERTAKING_TITLE =
   "Client Portal POPIA, Confidentiality and Authorised-Use Undertaking";
@@ -31,11 +31,11 @@ export const UNDERTAKING_SECTIONS = [
   ],
   [
     "Security incidents and access changes",
-    "I will immediately report suspected unauthorised access, loss, disclosure or misuse to TLDV at admin@tldv.co.za, preserve relevant evidence and cooperate with containment. Statutory notifications to the Information Regulator and affected persons remain the responsibility of the applicable responsible party under section 22. I will promptly report changes to employment, position or authority so access can be reviewed or revoked.",
+    "I will immediately report suspected unauthorised access, loss, disclosure or misuse to TLDV at jprinsloo-enquiry@outlook.com, preserve relevant evidence and cooperate with containment. Statutory notifications to the Information Regulator and affected persons remain the responsibility of the applicable responsible party under section 22. I will promptly report changes to employment, position or authority so access can be reviewed or revoked.",
   ],
   [
     "Retention and data-subject rights",
-    "All personal information associated with this profile holder must be permanently deleted once they are no longer assigned to the position requiring system access. The employer or profile holder must promptly notify TLDV of that change. A master administrator must end the appointment and delete the profile, including login access, identity details and copies, signatures, signed undertakings, electronic signing evidence and profile activity records. Removing only the client-facing role is not sufficient. Operational screening records belonging to other candidates are not the departing profile holder's registration information and are not deleted by ending this appointment. You may request access or correction, object where permitted, or request deletion by contacting TLDV's Information Officer, Jaques Prinsloo, at admin@tldv.co.za. This undertaking does not waive statutory rights or obligations. Complaints may be made to South Africa's Information Regulator at inforegulator.org.za.",
+    "All personal information associated with this profile holder must be permanently deleted once they are no longer assigned to the position requiring system access. The employer or profile holder must promptly notify TLDV of that change. A master administrator must end the appointment and delete the profile, including login access, identity details and copies, signatures, signed undertakings, electronic signing evidence and profile activity records. Removing only the client-facing role is not sufficient. Operational screening records belonging to other candidates are not the departing profile holder's registration information and are not deleted by ending this appointment. You may request access or correction, object where permitted, or request deletion by contacting TLDV's Information Officer, Jaques Prinsloo, at jprinsloo-enquiry@outlook.com. This undertaking does not waive statutory rights or obligations. Complaints may be made to South Africa's Information Regulator at inforegulator.org.za.",
   ],
   [
     "Limited indemnity; no waiver of statutory rights",

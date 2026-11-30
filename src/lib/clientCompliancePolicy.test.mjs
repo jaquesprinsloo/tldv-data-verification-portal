@@ -27,7 +27,7 @@ describe("client profile undertaking rules", () => {
     expect(CLIENT_PROFILE_RETENTION).toBe("delete_when_authorised_appointment_ends");
   });
   it("uses the confirmed Information Officer email", () => {
-    expect(PRIVACY_CONTACT).toBe("admin@tldv.co.za");
+    expect(PRIVACY_CONTACT).toBe("jprinsloo-enquiry@outlook.com");
   });
   it("blocks client access until verified and approved", () => {
     for (const status of [undefined, "pending", "rejected"])
