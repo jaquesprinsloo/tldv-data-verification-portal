@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.95.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -31,8 +31,8 @@ Deno.serve(async (req) => {
 
     // Create Supabase client with service role for admin operations
     const supabaseAdmin = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
+      Deno.env.get("SUPABASE_URL") ?? "",
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
 
     // Verify the requesting user
@@ -86,7 +86,28 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Delete the auth user FIRST so a failure leaves the profile intact (no half-deleted state)
+    // Purge private registration files before the profile cascade removes their references.
+    const pendingFolders = [String(userId)];
+    const complianceFiles: string[] = [];
+    while (pendingFolders.length) {
+      const folder = pendingFolders.pop();
+      if (!folder) continue;
+      for (let offset = 0; ; offset += 100) {
+        const { data: items, error: listError } = await supabaseAdmin.storage.from('client-profile-compliance').list(folder, { limit: 100, offset, sortBy: { column: 'name', order: 'asc' } });
+        if (listError) throw new Error('Could not inspect private registration files. Profile was not deleted.');
+        for (const item of items ?? []) {
+          const path = `${folder}/${item.name}`;
+          if (item.id) complianceFiles.push(path); else pendingFolders.push(path);
+        }
+        if ((items ?? []).length < 100) break;
+      }
+    }
+    for (let i = 0; i < complianceFiles.length; i += 100) {
+      const { error: removeError } = await supabaseAdmin.storage.from('client-profile-compliance').remove(complianceFiles.slice(i, i + 100));
+      if (removeError) throw new Error('Could not remove private registration files. Profile was not deleted.');
+    }
+
+    // Auth deletion cascades the profile and signed registration records.
     const { error: authFirstError } = await supabaseAdmin.auth.admin.deleteUser(userId);
     if (authFirstError && !/not found/i.test(authFirstError.message)) {
       console.error("Error deleting auth user:", authFirstError);

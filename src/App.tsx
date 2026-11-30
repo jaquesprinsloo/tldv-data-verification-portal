@@ -8,6 +8,7 @@ import { InstallAppButton } from "@/components/shared/InstallAppButton";
 import ImpersonationBanner from "@/components/shared/ImpersonationBanner";
 import ClientFacingIdleGuard from "@/components/shared/ClientFacingIdleGuard";
 import PresenceTracker from "@/components/shared/PresenceTracker";
+import ClientComplianceGate from "@/components/compliance/ClientComplianceGate";
 import { cleanupAppWorkers } from "@/lib/appWorkerCleanup";
 
 const LAZY_RELOAD_KEY = "app_lazy_chunk_reload_at";
@@ -85,6 +86,7 @@ const App = () => (
         <ClientFacingIdleGuard />
         <PresenceTracker />
         <Suspense fallback={<div className="min-h-screen bg-background" />}>
+          <ClientComplianceGate>
           <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/admin/login" element={<AdminLogin />} />
@@ -105,6 +107,7 @@ const App = () => (
             <Route path="/privacy-policy" element={<PrivacyPolicy />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
+          </ClientComplianceGate>
         </Suspense>
       </BrowserRouter>
     </TooltipProvider>

@@ -12,6 +12,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useUserPermissions, PERMISSION_KEYS, PERMISSION_LABELS, PermissionKey } from "@/hooks/usePermissions";
 import { Separator } from "@/components/ui/separator";
 import { Trash2 } from "lucide-react";
+import ProfileComplianceRecords from "@/components/compliance/ProfileComplianceRecords";
 
 interface Profile {
   id: string;
@@ -318,7 +319,7 @@ export const ProfileDetailsDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-black border-2 border-red-600 text-white max-w-lg max-h-[90vh]">
+      <DialogContent className="dark bg-black border-2 border-red-600 text-white max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-white text-xl flex items-center justify-between">
             <span>Manage Profile</span>
@@ -344,7 +345,7 @@ export const ProfileDetailsDialog = ({
                         </p>
                         <div className="p-3 bg-yellow-600/10 border border-yellow-600/50 rounded-lg">
                           <p className="text-yellow-400 text-sm">
-                            <strong>Note:</strong> This will permanently delete the admin profile, their roles, permissions, and account access. However, any data they uploaded (documents, reports, etc.) will remain in the system.
+                            <strong>Note:</strong> This will permanently delete the admin profile, their roles, permissions, account access, signed registration undertakings, identity copies, signatures and registration audit evidence. Other operational documents and reports will remain in the system.
                           </p>
                         </div>
                         <p className="text-red-400 font-medium">
@@ -414,6 +415,7 @@ export const ProfileDetailsDialog = ({
             >
               {isLoading ? "Saving..." : "Save Changes"}
             </Button>
+            <ProfileComplianceRecords userId={profile.id} />
           </TabsContent>
 
           <TabsContent value="roles" className="space-y-4 mt-4">

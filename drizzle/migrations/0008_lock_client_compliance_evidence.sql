@@ -1,0 +1,5 @@
+ALTER TABLE public.client_profile_compliance ADD COLUMN pdf_hash text;
+CREATE POLICY "Compliance files service read only" ON storage.objects AS RESTRICTIVE FOR SELECT TO authenticated USING(bucket_id <> 'client-profile-compliance');
+CREATE POLICY "Compliance files immutable updates" ON storage.objects AS RESTRICTIVE FOR UPDATE TO authenticated USING(bucket_id <> 'client-profile-compliance') WITH CHECK(bucket_id <> 'client-profile-compliance');
+CREATE POLICY "Compliance files service delete only" ON storage.objects AS RESTRICTIVE FOR DELETE TO authenticated USING(bucket_id <> 'client-profile-compliance');
+CREATE POLICY "Compliance files scoped inserts" ON storage.objects AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK(bucket_id <> 'client-profile-compliance' OR ((storage.foldername(name))[1]=auth.uid()::text AND (storage.foldername(name))[2]='identity' AND EXISTS(SELECT 1 FROM public.user_roles WHERE user_id=auth.uid() AND role='client_facing') AND NOT EXISTS(SELECT 1 FROM public.client_profile_compliance WHERE user_id=auth.uid() AND status IN ('pending','approved'))));

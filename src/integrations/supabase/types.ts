@@ -774,6 +774,38 @@ export type Database = {
           },
         ]
       }
+      client_compliance_access_log: {
+        Row: {
+          action: string
+          actor_id: string
+          created_at: string
+          id: string
+          registration_id: string
+        }
+        Insert: {
+          action: string
+          actor_id: string
+          created_at?: string
+          id?: string
+          registration_id: string
+        }
+        Update: {
+          action?: string
+          actor_id?: string
+          created_at?: string
+          id?: string
+          registration_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "client_compliance_access_log_registration_id_fkey"
+            columns: ["registration_id"]
+            isOneToOne: false
+            referencedRelation: "client_profile_compliance"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       client_facing_audit_log: {
         Row: {
           created_at: string
@@ -806,6 +838,98 @@ export type Database = {
           user_name?: string | null
         }
         Relationships: []
+      }
+      client_profile_compliance: {
+        Row: {
+          company: string
+          created_at: string
+          document_hash: string
+          document_text: string
+          document_version: string
+          email: string
+          evidence: Json
+          first_name: string
+          id: string
+          id_hash: string
+          id_path: string
+          identity_number: string
+          pdf_hash: string | null
+          pdf_path: string
+          phone: string
+          position: string
+          review_note: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          signature_hash: string
+          signature_path: string
+          signed_at: string
+          status: string
+          surname: string
+          user_id: string
+        }
+        Insert: {
+          company: string
+          created_at?: string
+          document_hash: string
+          document_text: string
+          document_version: string
+          email: string
+          evidence?: Json
+          first_name: string
+          id?: string
+          id_hash: string
+          id_path: string
+          identity_number: string
+          pdf_hash?: string | null
+          pdf_path: string
+          phone: string
+          position: string
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          signature_hash: string
+          signature_path: string
+          signed_at?: string
+          status?: string
+          surname: string
+          user_id: string
+        }
+        Update: {
+          company?: string
+          created_at?: string
+          document_hash?: string
+          document_text?: string
+          document_version?: string
+          email?: string
+          evidence?: Json
+          first_name?: string
+          id?: string
+          id_hash?: string
+          id_path?: string
+          identity_number?: string
+          pdf_hash?: string | null
+          pdf_path?: string
+          phone?: string
+          position?: string
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          signature_hash?: string
+          signature_path?: string
+          signed_at?: string
+          status?: string
+          surname?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "client_profile_compliance_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       examiner_report_batches: {
         Row: {
@@ -3278,6 +3402,10 @@ export type Database = {
         Returns: boolean
       }
       cleanup_old_audit_trail: { Args: never; Returns: undefined }
+      client_compliance_access_allowed: {
+        Args: { _user_id: string }
+        Returns: boolean
+      }
       constant_time_compare: {
         Args: { a: string; b: string }
         Returns: boolean

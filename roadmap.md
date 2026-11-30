@@ -16,3 +16,6 @@
 - [x] Confirm password setup and guide users to install and reopen the desktop app; checked password save, sign-out, and installation guidance in preview.
 - [x] Start sign-in with a blank email field and require password before the client-facing email code in the new sign-in screen; verified staff sign-in and client code screen.
 - [ ] Confirm client code delivery and complete sign-in after publishing with a client-facing inbox.
+- [x] Add mandatory client-facing POPIA undertaking, identity upload, signature evidence, and master profile retrieval; verified real mock signing, PDF/ID download, blocked direct reads, master approval and client access. Temporary test profile and files removed.
+- [x] Name Jaques Prinsloo as Information Officer, retaining the existing privacy email.
+- [ ] Await Information Officer confirmation of post-access retention periods and legal review of the undertaking; no timed retention purge is configured without that policy.

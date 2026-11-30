@@ -136,7 +136,9 @@ async function isPortalUser(req: Request): Promise<boolean> {
   const { data, error } = await supabaseAdmin.auth.getUser(token);
   if (error || !data?.user) return false;
   const { data: roles } = await supabaseAdmin.from('user_roles').select('role').eq('user_id', data.user.id).limit(1);
-  return (roles ?? []).length > 0;
+  if (!(roles ?? []).length) return false;
+  const { data: allowed, error: gateError } = await supabaseAdmin.rpc('client_compliance_access_allowed', { _user_id: data.user.id });
+  return !gateError && allowed === true;
 }
 
 const UploadUrlSchema = z.object({

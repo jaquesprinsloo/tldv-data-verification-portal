@@ -97,7 +97,7 @@ const AdminResetPassword = () => {
           <CardContent>
             {complete ? (
               <div className="space-y-4 text-center">
-                <p className="text-sm leading-6 text-muted-foreground">You can now close this page. Open the TLDV app from your desktop, Start menu, or taskbar, then sign in with your new password.</p>
+                <p className="text-sm leading-6 text-muted-foreground">You can now close this page. Open the TLDV app from your desktop, Start menu, or taskbar, then sign in with your new password. Client-facing profiles must complete the POPIA undertaking and identity verification before accessing records.</p>
                 {!isInstalled && !installAccepted && (isInstallable ? (
                   <Button className="min-h-11 w-full" onClick={async () => setInstallAccepted(await installApp())}>Install desktop app</Button>
                 ) : (

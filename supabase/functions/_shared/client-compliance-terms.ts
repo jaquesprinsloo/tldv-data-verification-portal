@@ -1,0 +1,53 @@
+export const UNDERTAKING_VERSION = "2026-11-30-v1";
+export const PRIVACY_CONTACT = "admin@tldv.co.za";
+export const INFORMATION_OFFICER = "Jaques Prinsloo";
+export const UNDERTAKING_TITLE =
+  "Client Portal POPIA, Confidentiality and Authorised-Use Undertaking";
+export const UNDERTAKING_SECTIONS = [
+  [
+    "Parties and capacity",
+    "This undertaking is given to True Lie Detectors & Vetting (Pty) Ltd (TLDV) by the named account holder in their personal capacity and as an authorised representative of their employer. The account holder confirms their employer, position and authority to request screening and receive results. Access is personal, limited to authorised business purposes, and subject to TLDV approval.",
+  ],
+  [
+    "Privacy notice for your registration",
+    "TLDV collects your names as on your identity document, identity/passport number, identity copy, employer, position, work contact details, signature and electronic signing evidence to establish identity, authorisation, accountability and portal security. Providing these details is necessary for this restricted portal; you may decline, but access cannot be granted. Information is not collected for marketing. Identity copies are checked by a master administrator; upload alone is not proof of verification.",
+  ],
+  [
+    "Lawful screening and candidate information",
+    "I will request only relevant checks for a legitimate, specified employment or vetting purpose and ensure an appropriate lawful basis under POPIA. Where consent is relied on, I will obtain informed, specific consent before submitting information and retain evidence of it. I will ensure candidates receive a privacy notice and required authorisation for each check. Special personal information, criminal information and children's information require the additional protections and authorisations applicable by law; this undertaking is not candidate consent and does not authorise unrestricted screening.",
+  ],
+  [
+    "Accuracy, fairness and purpose limitation",
+    "I will capture each candidate's ID number, names and surname exactly as shown on their identity document, submit accurate and necessary information, and promptly correct errors. I will use results only for the disclosed purpose, review findings fairly, allow relevant clarification and correction, and not rely solely on an automated score for a decision with legal or substantial effects. Screening findings are not a guarantee of suitability or a substitute for lawful decision-making.",
+  ],
+  [
+    "Confidentiality and secure handling",
+    "I will keep my password and emailed sign-in codes private; not share my profile; use secure devices; sign out when finished; and prevent unauthorised viewing. Reports, indemnities and downloaded files remain confidential personal information. I will share them only with authorised recipients who need them for the stated purpose, store them securely, avoid public links or personal/unapproved channels, and securely delete unnecessary copies. Batch documents can contain information for multiple people and must not be disclosed wholesale to an unauthorised recipient.",
+  ],
+  [
+    "Roles, recipients and cross-border safeguards",
+    "TLDV and the employer remain responsible for their own processing obligations; whether TLDV acts as responsible party or operator depends on the particular processing and applicable agreement. Authorised TLDV personnel and contracted hosting, storage and verification providers may process information only as needed and under appropriate confidentiality and security arrangements. Any operator agreement or cross-border transfer must satisfy POPIA, including section 72 where applicable. This undertaking does not replace those agreements or authorise unrestricted transfers.",
+  ],
+  [
+    "Security incidents and access changes",
+    "I will immediately report suspected unauthorised access, loss, disclosure or misuse to TLDV at admin@tldv.co.za, preserve relevant evidence and cooperate with containment. Statutory notifications to the Information Regulator and affected persons remain the responsibility of the applicable responsible party under section 22. I will promptly report changes to employment, position or authority so access can be reviewed or revoked.",
+  ],
+  [
+    "Retention and data-subject rights",
+    "TLDV will keep registration evidence only while necessary for identity verification, access accountability, legal obligations or lawful claims, and then securely delete or de-identify it; no indefinite retention is authorised. Identity copies should be reviewed for continued necessity after verification. You may request access or correction, object where permitted, request deletion where legally applicable, or withdraw consent where processing relies on consent by contacting TLDV's Information Officer, Jaques Prinsloo, at admin@tldv.co.za. Withdrawal does not invalidate prior lawful processing; lawful retention or other grounds may continue. Complaints may be made to South Africa's Information Regulator at inforegulator.org.za.",
+  ],
+  [
+    "Limited indemnity; no waiver of statutory rights",
+    "To the extent permitted by law, I accept responsibility for my own unlawful or unauthorised use or disclosure and undertake to indemnify TLDV against proven direct losses caused by my wilful misconduct or negligent breach of this undertaking. This excludes losses caused by TLDV's own negligence, wilful misconduct or statutory breach, and does not waive any POPIA rights, remedies or duties. Employer liability is not assumed merely by this signature unless I have lawful authority to bind the employer.",
+  ],
+  [
+    "Electronic signature and evidence",
+    "I have read and understood this undertaking, confirm the supplied details and ID copy are mine, and intend my drawn signature and submission to record my acceptance. I agree to electronic execution and storage under the Electronic Communications and Transactions Act, where applicable. TLDV records the server UTC signing time, authenticated profile ID and email, available request IP information, browser user-agent, declared browser language/timezone, document version and SHA-256 integrity hashes of the undertaking, signature and ID copy. Some device details are browser supplied and IP information may reflect a proxy; they are supporting evidence, not conclusive proof of identity or an accredited advanced electronic signature.",
+  ],
+] as const;
+export const UNDERTAKING_TEXT =
+  UNDERTAKING_TITLE +
+  "\nVersion: " +
+  UNDERTAKING_VERSION +
+  "\n\n" +
+  UNDERTAKING_SECTIONS.map(([h, t]) => h + "\n" + t).join("\n\n");

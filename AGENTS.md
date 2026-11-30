@@ -1,4 +1,5 @@
 # Project architecture
+- Client-facing registration uses private versioned signed evidence and service-only writes; route and restrictive database/storage gates require master-verified approval so direct requests cannot bypass onboarding. Canonical undertaking text lives in the shared server terms module, with server UTC and content hashes embedded in a generated PDF.
 - Manual-risk dashboard reads candidates and supplier statement lines through stable, ID-ordered pagination and refreshes reconciliation after statement changes; partial reads must never appear as financial totals.
 - PTVS pending reads use stable pagination and locally scope orders rather than placing all submission IDs in a URL; original and PTVS invoice links remain independent to support consolidated cost-sharing invoices.
 - Explicit portal sign-out clears this device's credentials synchronously and records durable logout intent before awaiting network work; startup completes pending logout before rendering to prevent close/reopen races.
