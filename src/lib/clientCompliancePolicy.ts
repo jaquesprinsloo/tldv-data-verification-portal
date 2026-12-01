@@ -29,3 +29,15 @@ export function needsClientCompliance(roles: string[]) {
 export function complianceAllowsAccess(roles: string[], status?: string) {
   return !needsClientCompliance(roles) || status === "approved";
 }
+export function shouldResetComplianceGate(
+  event: string,
+  sessionUserId: string | null | undefined,
+  verifiedUserId: string | null,
+): "ignore" | "clear" | "recheck" {
+  if (event === "INITIAL_SESSION") return "ignore";
+  if (event === "SIGNED_OUT" || !sessionUserId) {
+    return verifiedUserId ? "clear" : "ignore";
+  }
+  if (sessionUserId === verifiedUserId) return "ignore";
+  return "recheck";
+}

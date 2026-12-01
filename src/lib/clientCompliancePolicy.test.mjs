@@ -3,6 +3,7 @@ import {
   RegistrationSchema,
   UNDERTAKING_VERSION,
   complianceAllowsAccess,
+  shouldResetComplianceGate,
   CLIENT_PROFILE_RETENTION,
   PRIVACY_CONTACT,
 } from "./clientCompliancePolicy";
@@ -64,4 +65,16 @@ describe("client profile undertaking rules", () => {
     ).toBe(false));
   it("accepts complete registration details", () =>
     expect(RegistrationSchema.safeParse(valid).success).toBe(true));
+  it("ignores background token refreshes and repeated sign-ins for the same verified user", () => {
+    expect(shouldResetComplianceGate("TOKEN_REFRESHED", "user-1", "user-1")).toBe("ignore");
+    expect(shouldResetComplianceGate("SIGNED_IN", "user-1", "user-1")).toBe("ignore");
+    expect(shouldResetComplianceGate("USER_UPDATED", "user-1", "user-1")).toBe("ignore");
+    expect(shouldResetComplianceGate("INITIAL_SESSION", "user-1", null)).toBe("ignore");
+  });
+  it("rechecks when a new or different user signs in and clears on sign-out", () => {
+    expect(shouldResetComplianceGate("SIGNED_IN", "user-1", null)).toBe("recheck");
+    expect(shouldResetComplianceGate("SIGNED_IN", "user-2", "user-1")).toBe("recheck");
+    expect(shouldResetComplianceGate("SIGNED_OUT", null, "user-1")).toBe("clear");
+    expect(shouldResetComplianceGate("SIGNED_OUT", null, null)).toBe("ignore");
+  });
 });
