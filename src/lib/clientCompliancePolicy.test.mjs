@@ -63,6 +63,10 @@ describe("client profile undertaking rules", () => {
     expect(
       RegistrationSchema.safeParse({ ...valid, signature: "" }).success,
     ).toBe(false));
+  it("requires version 2026-11-30-v4 for new signatures and rejects the superseded version", () => {
+    expect(RegistrationSchema.safeParse({ ...valid, version: "2026-11-30-v4" }).success).toBe(true);
+    expect(RegistrationSchema.safeParse({ ...valid, version: "2026-11-30-v3" }).success).toBe(false);
+  });
   it("accepts complete registration details", () =>
     expect(RegistrationSchema.safeParse(valid).success).toBe(true));
   it("ignores background token refreshes and repeated sign-ins for the same verified user", () => {

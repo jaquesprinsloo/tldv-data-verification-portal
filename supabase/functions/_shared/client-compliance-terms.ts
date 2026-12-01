@@ -1,4 +1,4 @@
-export const UNDERTAKING_VERSION = "2026-11-30-v3";
+export const UNDERTAKING_VERSION = "2026-11-30-v4";
 export const CLIENT_PROFILE_RETENTION = "delete_when_authorised_appointment_ends";
 export const PRIVACY_CONTACT = "jprinsloo-enquiry@outlook.com";
 export const INFORMATION_OFFICER = "Jaques Prinsloo";
@@ -15,7 +15,7 @@ export const UNDERTAKING_SECTIONS = [
   ],
   [
     "Lawful screening and candidate information",
-    "I will request only relevant checks for a legitimate, specified employment or vetting purpose and ensure an appropriate lawful basis under POPIA. Where consent is relied on, I will obtain informed, specific consent before submitting information and retain evidence of it. I will ensure candidates receive a privacy notice and required authorisation for each check. Special personal information, criminal information and children's information require the additional protections and authorisations applicable by law; this undertaking is not candidate consent and does not authorise unrestricted screening.",
+    "I will request only relevant checks for a legitimate, specified employment or vetting purpose and ensure an appropriate lawful basis under POPIA. Where consent is relied on, I will obtain informed, specific consent before submitting information and retain evidence of it. I will ensure candidates receive a privacy notice and required authorisation for each check, and that candidates are presented with and sign TLDV's current candidate consent form before any screening request is submitted. Special personal information, criminal information and children's information require the additional protections and authorisations applicable by law; this undertaking is not candidate consent and does not authorise unrestricted screening.",
   ],
   [
     "Accuracy, fairness and purpose limitation",
@@ -27,7 +27,7 @@ export const UNDERTAKING_SECTIONS = [
   ],
   [
     "Roles, recipients and cross-border safeguards",
-    "TLDV and the employer remain responsible for their own processing obligations; whether TLDV acts as responsible party or operator depends on the particular processing and applicable agreement. Authorised TLDV personnel and contracted hosting, storage and verification providers may process information only as needed and under appropriate confidentiality and security arrangements. Any operator agreement or cross-border transfer must satisfy POPIA, including section 72 where applicable. This undertaking does not replace those agreements or authorise unrestricted transfers.",
+    "TLDV and the employer remain responsible for their own processing obligations; whether TLDV acts as responsible party or operator depends on the particular processing and applicable agreement. Authorised TLDV personnel and contracted hosting, storage and verification providers may process information only as needed and under appropriate confidentiality and security arrangements. Any operator agreement or cross-border transfer must satisfy POPIA, including section 72 where applicable. I acknowledge that candidate information may be stored and processed outside South Africa as disclosed in TLDV's candidate consent form, and that I will ensure candidates receive that form. This undertaking does not replace those agreements or authorise unrestricted transfers.",
   ],
   [
     "Security incidents and access changes",
