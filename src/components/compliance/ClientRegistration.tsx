@@ -23,6 +23,20 @@ import {
 } from "@/lib/clientCompliancePolicy";
 import SignatureField from "./SignatureField";
 import { signOutImmediately } from "@/lib/portalSignOut";
+import RegistrationReadAloud from "./RegistrationReadAloud";
+
+const CONFIRMATIONS = [
+  "I am the appointed profile holder and am authorised by the named employer to request checks and receive relevant records.",
+  "I have read the privacy notice, understand why my identity copy and signing evidence are required, and acknowledge the described processing.",
+  "I have read and accept this undertaking, confirm my details and ID copy are mine, and intend my signature to constitute electronic acceptance.",
+] as const;
+
+const REGISTRATION_PASSAGES = [
+  { title: "Client profile registration. Your details", text: "Enter your first names, surname and ID or passport number exactly as they appear on your identity document. Provide your company or employer, position or job title, and work contact number. Upload a clear identity document copy as a PDF, JPG or PNG, up to 10 megabytes, for master-admin verification." },
+  { title: UNDERTAKING_TITLE, text: `Version ${UNDERTAKING_VERSION}. Information Officer: ${INFORMATION_OFFICER}. Contact: ${PRIVACY_CONTACT}.` },
+  ...UNDERTAKING_SECTIONS.map(([title, text], index) => ({ title: `Section ${index + 1}. ${title}`, text })),
+  { title: "Confirm and sign", text: CONFIRMATIONS.join(" ") + " Draw your signature, then select Sign and submit for verification. The signing time is recorded automatically in UTC. No client records are available until verification is approved." },
+];
 export type ComplianceStatus = {
   required: boolean;
   email?: string;
@@ -193,6 +207,7 @@ export default function ClientRegistration({
           </section>
         ) : (
           <form onSubmit={submit} className="space-y-8">
+            <RegistrationReadAloud passages={REGISTRATION_PASSAGES} />
             {status.registration?.status === "rejected" && (
               <div
                 role="alert"
@@ -275,19 +290,19 @@ export default function ClientRegistration({
                   id: "authority",
                   checked: authority,
                   set: setAuthority,
-                  text: "I am the appointed profile holder and am authorised by the named employer to request checks and receive relevant records.",
+                  text: CONFIRMATIONS[0],
                 },
                 {
                   id: "privacy",
                   checked: privacy,
                   set: setPrivacy,
-                  text: "I have read the privacy notice, understand why my identity copy and signing evidence are required, and acknowledge the described processing.",
+                  text: CONFIRMATIONS[1],
                 },
                 {
                   id: "acceptance",
                   checked: acceptance,
                   set: setAcceptance,
-                  text: "I have read and accept this undertaking, confirm my details and ID copy are mine, and intend my signature to constitute electronic acceptance.",
+                  text: CONFIRMATIONS[2],
                 },
               ].map((item) => (
                 <div key={item.id} className="flex items-start gap-3">
