@@ -7,6 +7,7 @@ import {
   CLIENT_PROFILE_RETENTION,
   PRIVACY_CONTACT,
 } from "./clientCompliancePolicy";
+import { UNDERTAKING_TEXT } from "../../supabase/functions/_shared/client-compliance-terms";
 const valid = {
   first_name: "Thabo",
   surname: "Mokoena",
@@ -28,7 +29,10 @@ describe("client profile undertaking rules", () => {
     expect(CLIENT_PROFILE_RETENTION).toBe("delete_when_authorised_appointment_ends");
   });
   it("uses the confirmed Information Officer email", () => {
-    expect(PRIVACY_CONTACT).toBe("jprinsloo-enquiry@outlook.com");
+    expect(PRIVACY_CONTACT).toBe("info@preapplicheck.co.za");
+    expect(UNDERTAKING_TEXT).toContain("at info@preapplicheck.co.za, preserve relevant evidence");
+    expect(UNDERTAKING_TEXT).toContain("Jaques Prinsloo, at info@preapplicheck.co.za.");
+    expect(UNDERTAKING_TEXT).not.toContain("jprinsloo-enquiry@outlook.com");
   });
   it("blocks client access until verified and approved", () => {
     for (const status of [undefined, "pending", "rejected"])
