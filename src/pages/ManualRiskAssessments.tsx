@@ -196,12 +196,25 @@ export async function logRecordAccess(args: {
 
 type OneDriveUploadResult = { webUrl: string | null; itemId: string | null; fullPath: string | null };
 
+async function edgeFunctionErrorMessage(error: unknown, fallback: string): Promise<string> {
+  const response = (error as { context?: Response } | null)?.context;
+  if (response) {
+    const payload = await response.json().catch(() => null) as { error?: string } | null;
+    if (payload?.error) return payload.error;
+  }
+  return error instanceof Error && error.message !== "Edge Function returned a non-2xx status code"
+    ? error.message
+    : fallback;
+}
+
 
 /** Uploads a file to OneDrive via the edge function. `shared: true` targets the
  *  client-facing folder tree (reports + indemnities only, never supplier reports). */
 async function uploadToOneDrive(args: {
   fileName: string;
-  base64: string;
+  base64?: string;
+  storageBucket?: "manual-risk-indemnities" | "manual-risk-supplier-reports";
+  storagePath?: string;
   contentType: string;
   clientName: string | null | undefined;
   orderNumber: string;
@@ -212,6 +225,8 @@ async function uploadToOneDrive(args: {
     body: {
       fileName: args.fileName,
       fileBase64: args.base64,
+      storageBucket: args.storageBucket,
+      storagePath: args.storagePath,
       contentType: args.contentType,
       clientName: args.clientName ?? "Unassigned",
       orderNumber: args.orderNumber,
@@ -219,7 +234,7 @@ async function uploadToOneDrive(args: {
       shared: !!args.shared,
     },
   });
-  if (error) throw error;
+  if (error) throw new Error(await edgeFunctionErrorMessage(error, "OneDrive upload failed"));
   if ((data as any)?.success) {
     return {
       webUrl: (data as any).webUrl ?? null,
@@ -273,18 +288,18 @@ async function uploadSupplierReport(
   let onedrive_web_url: string | null = null;
   let onedrive_item_id: string | null = null;
   try {
-    const base64 = await blobToBase64(file);
     const { data, error } = await supabase.functions.invoke("upload-manual-risk-to-onedrive", {
       body: {
         fileName: file.name,
-        fileBase64: base64,
+        storageBucket: "manual-risk-supplier-reports",
+        storagePath: path,
         contentType: file.type || "application/pdf",
         clientName: clientName ?? "Unassigned",
         orderNumber,
         kind: "supplier",
       },
     });
-    if (error) throw error;
+    if (error) throw new Error(await edgeFunctionErrorMessage(error, "OneDrive upload failed"));
     if ((data as any)?.success) {
       onedrive_web_url = (data as any).webUrl ?? null;
       onedrive_item_id = (data as any).itemId ?? null;
@@ -371,8 +386,15 @@ async function uploadIndemnity(
   let shared_onedrive_web_url: string | null = null;
   let shared_onedrive_item_id: string | null = null;
   const contentType = file.type || "application/pdf";
-  const base64 = await blobToBase64(file);
-  const common = { fileName: file.name, base64, contentType, clientName, orderNumber, kind: "indemnity" as const };
+  const common = {
+    fileName: file.name,
+    storageBucket: "manual-risk-indemnities" as const,
+    storagePath: path,
+    contentType,
+    clientName,
+    orderNumber,
+    kind: "indemnity" as const,
+  };
   try {
     const od = await uploadToOneDrive(common);
     onedrive_web_url = od.webUrl; onedrive_item_id = od.itemId;
@@ -5123,13 +5145,12 @@ function ClientFolderSyncCard({
       for (const f of files) {
         if (f.onedrive_item_id && f.shared_onedrive_item_id) { nextFiles.push(f); continue; }
         try {
-          const { data, error } = await supabase.storage.from("manual-risk-indemnities").download(f.path);
-          if (error || !data) throw error ?? new Error("Download failed");
-          const base64 = await blobToBase64(data);
           const next = { ...f };
           if (!next.onedrive_item_id) {
             const od = await uploadToOneDrive({
-              fileName: f.name, base64,
+              fileName: f.name,
+              storageBucket: "manual-risk-indemnities",
+              storagePath: f.path,
               contentType: f.content_type || "application/pdf",
               clientName: client?.client_name, orderNumber: s.order_number,
               kind: "indemnity",
@@ -5140,7 +5161,9 @@ function ClientFolderSyncCard({
           }
           if (!next.shared_onedrive_item_id) {
             const od = await uploadToOneDrive({
-              fileName: f.name, base64,
+              fileName: f.name,
+              storageBucket: "manual-risk-indemnities",
+              storagePath: f.path,
               contentType: f.content_type || "application/pdf",
               clientName: client?.client_name, orderNumber: s.order_number,
               kind: "indemnity", shared: true,

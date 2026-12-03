@@ -11,6 +11,13 @@ const corsHeaders = {
 const GATEWAY_URL = "https://connector-gateway.lovable.dev/microsoft_onedrive";
 
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
+import {
+  describeOneDriveFailure,
+  isTransientStatus,
+  nextExpectedOffset,
+  readResponseBody,
+  retryTransient,
+} from "../_shared/onedrive-upload-resilience.ts";
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
 const ALLOWED_MIME_PREFIXES = [
@@ -85,6 +92,8 @@ Deno.serve(async (req) => {
       itemId: deleteItemId,
       fileName,
       fileBase64,
+      storageBucket,
+      storagePath,
       contentType,
       clientName,
       orderNumber,
@@ -158,9 +167,9 @@ Deno.serve(async (req) => {
       );
     }
 
-    if (!fileName || !fileBase64 || !orderNumber) {
+    if (!fileName || (!fileBase64 && !storagePath) || !orderNumber) {
       return new Response(
-        JSON.stringify({ success: false, error: "fileName, fileBase64 and orderNumber are required" }),
+        JSON.stringify({ success: false, error: "fileName, fileBase64 or storagePath, and orderNumber are required" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
@@ -173,9 +182,35 @@ Deno.serve(async (req) => {
       );
     }
 
-    const binaryStr = atob(fileBase64);
-    const bytes = new Uint8Array(binaryStr.length);
-    for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
+    let bytes: Uint8Array;
+    if (storagePath) {
+      const expectedBucket = kind === "indemnity"
+        ? "manual-risk-indemnities"
+        : kind === "supplier"
+          ? "manual-risk-supplier-reports"
+          : null;
+      if (!expectedBucket || storageBucket !== expectedBucket || typeof storagePath !== "string" ||
+        storagePath.startsWith("/") || storagePath.split("/").includes("..")) {
+        return new Response(
+          JSON.stringify({ success: false, error: "The storage file reference is not valid for this document type" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
+      const { data: storedFile, error: storageError } = await supabase.storage
+        .from(expectedBucket)
+        .download(storagePath);
+      if (storageError || !storedFile) {
+        return new Response(
+          JSON.stringify({ success: false, error: `Could not read the saved document: ${storageError?.message || "not found"}` }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
+      bytes = new Uint8Array(await storedFile.arrayBuffer());
+    } else {
+      const binaryStr = atob(fileBase64);
+      bytes = new Uint8Array(binaryStr.length);
+      for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
+    }
     const totalSize = bytes.byteLength;
     if (totalSize > MAX_UPLOAD_BYTES) {
       return new Response(
@@ -266,21 +301,25 @@ Deno.serve(async (req) => {
       itemId = data.id ?? null;
 
     } else {
-      const sessionRes = await gatewayFetch(
-        `/me/drive/root:/${encodedPath}:/createUploadSession`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            item: { "@microsoft.graph.conflictBehavior": "rename", name: safeFileName },
-          }),
-        },
-        LOVABLE_API_KEY,
-        ONEDRIVE_API_KEY,
+      const sessionRes = await retryTransient(
+        () => gatewayFetch(
+          `/me/drive/root:/${encodedPath}:/createUploadSession`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              item: { "@microsoft.graph.conflictBehavior": "replace", name: safeFileName },
+            }),
+          },
+          LOVABLE_API_KEY,
+          ONEDRIVE_API_KEY,
+        ),
+        (res) => isTransientStatus(res.status),
       );
-      const sessionData = await sessionRes.json();
-      if (!sessionRes.ok || !sessionData.uploadUrl) {
-        throw new Error(`OneDrive upload session failed [${sessionRes.status}]: ${JSON.stringify(sessionData)}`);
+      const sessionBody = await readResponseBody(sessionRes);
+      const sessionData = sessionBody.json;
+      if (!sessionRes.ok || !sessionData?.uploadUrl) {
+        throw new Error(describeOneDriveFailure("OneDrive upload session", sessionRes.status, sessionBody));
       }
       const uploadUrl = sessionData.uploadUrl as string;
       const CHUNK = 5 * 320 * 1024;
@@ -290,20 +329,36 @@ Deno.serve(async (req) => {
         const end = Math.min(offset + CHUNK, totalSize);
         const chunk = bytes.subarray(offset, end);
         const range = `bytes ${offset}-${end - 1}/${totalSize}`;
-        const chunkRes = await fetch(uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Length": String(chunk.byteLength), "Content-Range": range },
-          body: chunk,
-        });
-        if (chunkRes.status === 202) {
-          await chunkRes.text().catch(() => null);
-        } else if (chunkRes.status === 200 || chunkRes.status === 201) {
-          lastJson = await chunkRes.json();
-        } else {
-          const errText = await chunkRes.text();
-          throw new Error(`OneDrive chunk upload failed [${chunkRes.status}] @ ${range}: ${errText}`);
+        let chunkRes: Response | null = null;
+        let chunkBody = { json: null as any, text: "" };
+        for (let attempt = 0; attempt < 5; attempt++) {
+          try {
+            chunkRes = await fetch(uploadUrl, {
+              method: "PUT",
+              headers: { "Content-Length": String(chunk.byteLength), "Content-Range": range },
+              body: chunk,
+            });
+            chunkBody = await readResponseBody(chunkRes);
+            if (chunkRes.ok || !isTransientStatus(chunkRes.status)) break;
+          } catch (error) {
+            if (attempt === 4) throw error;
+          }
+          await new Promise((r) => setTimeout(r, Math.min(8000, 700 * 2 ** attempt)));
+          const statusRes = await fetch(uploadUrl, { method: "GET" }).catch(() => null);
+          if (statusRes?.ok) {
+            const resumeAt = nextExpectedOffset((await readResponseBody(statusRes)).json);
+            if (resumeAt !== null && resumeAt > offset) { chunkRes = null; offset = resumeAt; break; }
+          }
         }
-        offset = end;
+        if (!chunkRes) continue;
+        if (chunkRes.status === 202) {
+          offset = nextExpectedOffset(chunkBody.json) ?? end;
+        } else if (chunkRes.status === 200 || chunkRes.status === 201) {
+          lastJson = chunkBody.json;
+          offset = end;
+        } else {
+          throw new Error(describeOneDriveFailure(`OneDrive chunk upload @ ${range}`, chunkRes.status, chunkBody));
+        }
       }
       webUrl = lastJson?.webUrl ?? null;
       itemId = lastJson?.id ?? null;
