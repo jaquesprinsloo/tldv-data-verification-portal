@@ -6,6 +6,7 @@ import { Download, MapPin, CalendarIcon, Clock, Users, FileText, Loader2 } from 
 import { jsPDF } from "jspdf";
 import html2canvas from "html2canvas";
 import tldvLogo from "@/assets/tldv-logo-primary.png";
+import { fitCanvasToA4 } from "@/lib/bookingConfirmation";
 
 export interface BookingData {
   bookingReference: string;
@@ -61,15 +62,15 @@ const BookingConfirmationView = ({ open, onClose, data }: BookingConfirmationVie
         useCORS: true,
         logging: false,
         backgroundColor: "#ffffff",
+        scrollX: 0,
+        scrollY: 0,
       });
       const imgData = canvas.toDataURL("image/png");
       const pdf = new jsPDF("p", "mm", "a4");
-      const pdfWidth = 210;
-      const pdfHeight = 297;
-      const imgWidth = pdfWidth - 20;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-      const yPos = imgHeight > pdfHeight - 20 ? 10 : (pdfHeight - imgHeight) / 2;
-      pdf.addImage(imgData, "PNG", 10, yPos, imgWidth, imgHeight);
+      const { x, y, width, height } = fitCanvasToA4(canvas.width, canvas.height, {
+        verticalCenter: true,
+      });
+      pdf.addImage(imgData, "PNG", x, y, width, height);
       pdf.save(`Booking_Confirmation_${data.bookingReference}.pdf`);
     } catch (error) {
       console.error("Error generating PDF:", error);

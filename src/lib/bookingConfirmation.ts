@@ -66,6 +66,31 @@ export const formatScheduleLabel = (date?: string | null, time?: string | null) 
 export const listOrNA = (values?: string[] | null) =>
   values && values.length ? values.join(", ") : "N/A";
 
+/** Fit a rendered canvas proportionally inside an A4 page without clipping */
+export const fitCanvasToA4 = (
+  canvasWidth: number,
+  canvasHeight: number,
+  options?: { pageWidth?: number; pageHeight?: number; margin?: number; verticalCenter?: boolean },
+) => {
+  const pageWidth = options?.pageWidth ?? 210;
+  const pageHeight = options?.pageHeight ?? 297;
+  const margin = options?.margin ?? 10;
+  const maxWidth = pageWidth - margin * 2;
+  const maxHeight = pageHeight - margin * 2;
+
+  if (canvasWidth <= 0 || canvasHeight <= 0) {
+    return { x: margin, y: margin, width: maxWidth, height: maxHeight };
+  }
+
+  const scale = Math.min(maxWidth / canvasWidth, maxHeight / canvasHeight);
+  const width = canvasWidth * scale;
+  const height = canvasHeight * scale;
+  const x = (pageWidth - width) / 2;
+  const y = options?.verticalCenter ? (pageHeight - height) / 2 : margin;
+
+  return { x, y, width, height };
+};
+
 /** Booking Confirmation - (date) - (company) */
 export const bookingFileName = (rec: BookingConfirmationRecord, ext = "pdf") => {
   const datePart = rec.scheduled_date ? format(parseISO(rec.scheduled_date), "dd MMMM yyyy") : "TBC";

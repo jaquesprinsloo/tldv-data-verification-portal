@@ -46,6 +46,7 @@ import {
   bookingFileName,
   buildBookingEmailHtml,
   buildBookingIcs,
+  fitCanvasToA4,
   formatTimeLabel,
   generateBookingReference,
 } from "@/lib/bookingConfirmation";
@@ -233,15 +234,33 @@ const BookingConfirmationsTab = ({ isMasterAdmin }: { isMasterAdmin: boolean }) 
 
   const buildPdf = async () => {
     if (!docRef.current || !previewing) return null;
-    const canvas = await html2canvas(docRef.current, {
+    if (document.fonts?.ready) {
+      await document.fonts.ready;
+    }
+    const captureWidth = 794;
+    const element = docRef.current;
+    const canvas = await html2canvas(element, {
       scale: 2,
       useCORS: true,
       backgroundColor: "#ffffff",
+      scrollX: 0,
+      scrollY: 0,
+      windowWidth: captureWidth,
+      onclone: (clonedDoc, clonedEl) => {
+        clonedEl.style.width = `${captureWidth}px`;
+        clonedEl.style.maxWidth = `${captureWidth}px`;
+        const dialog = clonedEl.closest("[role='dialog']") as HTMLElement | null;
+        if (dialog) {
+          dialog.style.maxHeight = "none";
+          dialog.style.overflow = "visible";
+          dialog.scrollTop = 0;
+        }
+        clonedDoc.documentElement.scrollTop = 0;
+      },
     });
     const pdf = new jsPDF("p", "mm", "a4");
-    const imgWidth = 190;
-    const imgHeight = (canvas.height * imgWidth) / canvas.width;
-    pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 10, 10, imgWidth, imgHeight);
+    const { x, y, width, height } = fitCanvasToA4(canvas.width, canvas.height);
+    pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", x, y, width, height);
     return pdf;
   };
 
