@@ -42,6 +42,7 @@ import IntakeTab from "@/components/manual-risk/IntakeTab";
 import { AddAccountDialog } from "@/components/manual-risk/AddAccountDialog";
 import { includeInvoicedAccountChecks } from "../../supabase/functions/intake-public/accountRules";
 import { readPendingPtvsCandidates } from "@/lib/ptvsPendingCandidates";
+import { discountExportLabel } from "@/lib/discountLabel";
 import { MrDashboardTab } from "@/components/manual-risk/MrDashboardTab";
 import SupplierReconTab from "@/components/manual-risk/SupplierReconTab";
 import { MrInvoicedTab, uploadInvoiceToOneDrive } from "@/components/manual-risk/MrInvoicedTab";
@@ -3581,18 +3582,17 @@ function AccountsTab({
   const exportWindow = () => {
     if (!windowRows.length) { toast.error("No checks in this window"); return; }
     const wsData = [
-      ["Client", "Order #", "Submitted", "Sent", "First Name", "Surname", "ID Number", "Discount", "PTVS"],
+      ["Client", "Order #", "Submitted", "Sent", "First Name", "Surname", "ID Number", "Discount"],
       ...windowRows.map((r) => [
         r.clientName, r.orderNumber,
         new Date(r.submittedAt).toLocaleDateString(),
         r.sentAt ? new Date(r.sentAt).toLocaleDateString() : "",
         r.firstName, r.surname, r.idNumber,
-        r.isTldvInternal ? "100% (TLDV internal)" : "",
-        r.isPtvsDiscount ? "PTVS discount" : "",
+        discountExportLabel(r),
       ]),
     ];
     const ws = XLSX.utils.aoa_to_sheet(wsData);
-    ws["!cols"] = [{ wch: 28 }, { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 18 }, { wch: 18 }, { wch: 16 }, { wch: 20 }, { wch: 18 }];
+    ws["!cols"] = [{ wch: 28 }, { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 18 }, { wch: 18 }, { wch: 16 }, { wch: 70 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Checks in window");
     XLSX.writeFile(wb, `Checks_${dateBasis}_${fromDate || "start"}_to_${toDate || "today"}.xlsx`);
@@ -4294,8 +4294,8 @@ function ClientAccountDialog({
 
 
   const exportExcel = () => {
-    const source = rows.filter((r) => selected.size === 0 || selected.has(r.candidateId));
-    const all = selected.size === 0 ? [...source, ...mirrorRows] : source;
+    // Mirrored PTVS checks are part of this account's export, selected or not.
+    const all = [...rows, ...mirrorRows].filter((r) => selected.size === 0 || selected.has(r.candidateId));
     if (!all.length) { toast.error("No rows to export"); return; }
     const wsData = [
       ["Client", "Order #", "Submitted Date", "Sent Date", "First Name", "Surname", "ID Number", "Discount"],
@@ -4307,9 +4307,7 @@ function ClientAccountDialog({
         r.firstName,
         r.surname,
         r.idNumber,
-        r.isTldvInternal
-          ? "Pre Employment report on record - 100% discount on Risk Assessment applies"
-          : "No Pre Employment on record - 100% discount on Risk Assessment does not apply",
+        discountExportLabel(r),
       ]),
     ];
     const ws = XLSX.utils.aoa_to_sheet(wsData);

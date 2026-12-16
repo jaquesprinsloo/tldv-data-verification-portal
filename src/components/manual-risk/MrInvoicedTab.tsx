@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
+import { discountExportLabel } from "@/lib/discountLabel";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -285,11 +286,11 @@ export function MrInvoicedTab({
         c.first_name,
         c.surname,
         c.id_number,
-        c.is_tldv_internal ? "100% (TLDV internal)" : c.is_ptvs_discount ? "PTVS discount" : "",
+        discountExportLabel({ isTldvInternal: c.is_tldv_internal, isPtvsDiscount: c.is_ptvs_discount }),
       ]),
     ];
     const ws = XLSX.utils.aoa_to_sheet(wsData);
-    ws["!cols"] = [{ wch: 18 }, { wch: 12 }, { wch: 26 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 16 }, { wch: 20 }];
+    ws["!cols"] = [{ wch: 18 }, { wch: 12 }, { wch: 26 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 16 }, { wch: 70 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Invoiced");
     XLSX.writeFile(wb, `Invoice_${batch.invoice_number.replace(/[^a-z0-9]+/gi, "_")}.xlsx`);
