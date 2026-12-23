@@ -1618,6 +1618,7 @@ export type Database = {
       }
       manual_risk_intakes: {
         Row: {
+          candidate_sheet: Json | null
           client_id: string | null
           consent_confirmed_at: string
           created_at: string
@@ -1637,6 +1638,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          candidate_sheet?: Json | null
           client_id?: string | null
           consent_confirmed_at?: string
           created_at?: string
@@ -1655,6 +1657,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          candidate_sheet?: Json | null
           client_id?: string | null
           consent_confirmed_at?: string
           created_at?: string

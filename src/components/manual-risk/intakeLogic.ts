@@ -88,34 +88,106 @@ export function buildCsiRows(candidates: IntakeCandidate[]): string[][] {
   ]);
 }
 
-/** Tolerant CSV/TSV batch parser: accepts id, surname, first name, gender, dob columns. */
-export function parseBatchCsv(text: string): IntakeCandidate[] {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (!lines.length) return [];
-  const rows = lines.map((l) => {
-    const sep = l.includes("\t") ? "\t" : l.includes(";") && !l.includes(",") ? ";" : ",";
-    return l.split(sep).map((c) => c.replace(/^"|"$/g, "").trim());
-  });
-  const headerish = (cells: string[]) => {
-    const joined = cells.join(" ").toLowerCase();
-    return /surname/.test(joined) && /(first|name)/.test(joined);
-  };
-  const startIdx = headerish(rows[0]) ? 1 : 0;
+/* ── Excel candidate list (the TLDV import template) ──────────────────── */
+
+/** The blank template stores download, fill in and upload again. */
+export const CANDIDATE_TEMPLATE_URL = "/templates/TLDV_Import_format.xls";
+export const CANDIDATE_TEMPLATE_FILE_NAME = "TLDV Import format.xls";
+/** Batch lists are Excel only. */
+export const CANDIDATE_SHEET_ACCEPT = ".xls,.xlsx";
+
+export type SheetCell = string | number | boolean | Date | null | undefined;
+
+const cellText = (cell: SheetCell): string => {
+  if (cell == null) return "";
+  if (typeof cell === "number") return Number.isInteger(cell) ? String(cell) : String(cell);
+  if (cell instanceof Date) return cell.toISOString().slice(0, 10);
+  return String(cell).trim();
+};
+
+/** Excel drops the leading zeros of an ID typed as a number; put them back when the result is a valid SA ID. */
+function sheetIdNumber(cell: SheetCell): string {
+  const raw = cellText(cell).replace(/\s+/g, "");
+  if (/^\d{10,12}$/.test(raw)) {
+    const padded = raw.padStart(13, "0");
+    if (parseSaId(padded)) return padded;
+  }
+  return raw;
+}
+
+/** Accepts YYYY-MM-DD / YYYY/MM/DD text or an Excel date serial. */
+function sheetDate(cell: SheetCell): string | null {
+  if (typeof cell === "number" && cell > 1 && cell < 80000) {
+    return new Date(Math.round((cell - 25569) * 86400000)).toISOString().slice(0, 10);
+  }
+  const m = cellText(cell).match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : null;
+}
+
+/**
+ * Reads candidates from the rows of an uploaded Excel list in the TLDV import
+ * format: headings on row 2, candidates from row 3, columns ID number, Surname,
+ * First name, Gender, Date of birth. Gender and date of birth are filled from a
+ * 13-digit SA ID number when the sheet leaves them blank.
+ */
+export function parseCandidateSheet(rows: SheetCell[][]): IntakeCandidate[] {
+  const headerIdx = rows.slice(0, 10).findIndex((r) => /id\s*number/i.test(cellText(r?.[0])));
   const out: IntakeCandidate[] = [];
-  for (const cells of rows.slice(startIdx)) {
-    if (cells.length < 3) continue;
-    const [idNumber, surname, firstName, gender, dob] = cells;
+  for (const cells of rows.slice(headerIdx + 1)) {
+    if (!cells) continue;
+    const idNumber = sheetIdNumber(cells[0]);
+    const surname = cellText(cells[1]);
+    const firstName = cellText(cells[2]);
     if (!idNumber || !surname || !firstName) continue;
     const parsedId = parseSaId(idNumber);
     out.push({
       id_number: idNumber,
       surname,
       first_name: firstName,
-      gender: normalizeGender(gender) ?? parsedId?.gender ?? null,
-      date_of_birth: /^\d{4}-\d{2}-\d{2}$/.test(dob ?? "") ? dob : parsedId?.date_of_birth ?? null,
+      gender: normalizeGender(cellText(cells[3])) ?? parsedId?.gender ?? null,
+      date_of_birth: sheetDate(cells[4]) ?? parsedId?.date_of_birth ?? null,
     });
   }
   return out;
+}
+
+const sameText = (a?: string | null, b?: string | null) =>
+  (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+
+/**
+ * The uploaded Excel file is kept as the order's sheet only while the candidates
+ * being submitted are exactly the ones read from it; after an edit on screen the
+ * file no longer describes the order and a fresh sheet is generated instead.
+ */
+export function sheetMatchesCandidates(fromSheet: IntakeCandidate[], submitted: IntakeCandidate[]): boolean {
+  return fromSheet.length > 0 && fromSheet.length === submitted.length && fromSheet.every((c, i) =>
+    sameText(c.id_number, submitted[i].id_number)
+    && sameText(c.surname, submitted[i].surname)
+    && sameText(c.first_name, submitted[i].first_name));
+}
+
+const xmlEscape = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const columnLetter = (i: number) => String.fromCharCode(65 + i);
+
+/**
+ * Adds candidate rows from row 3 of the template's worksheet XML, leaving its
+ * headings, colours, widths and merged banners untouched. Every value is written
+ * as text so ID numbers keep their leading zeros.
+ */
+export function fillTemplateSheetXml(sheetXml: string, dataRows: string[][], firstRow = 3): string {
+  const lastRow = firstRow + Math.max(dataRows.length, 1) - 1;
+  const rowsXml = dataRows.map((cells, r) => {
+    const n = firstRow + r;
+    const cellsXml = cells.map((v, c) => (v === "" ? "" :
+      `<c r="${columnLetter(c)}${n}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(v)}</t></is></c>`)).join("");
+    return `<row r="${n}">${cellsXml}</row>`;
+  }).join("");
+  // Drop any empty placeholder rows the template carries from row 3 down.
+  let xml = sheetXml.replace(/<row\b[^>]*\br="(\d+)"[^>]*(?:\/>|>[\s\S]*?<\/row>)/g,
+    (row, n) => (Number(n) >= firstRow ? "" : row));
+  if (!xml.includes("</sheetData>")) throw new Error("Template worksheet has no sheet data");
+  xml = xml.replace("</sheetData>", `${rowsXml}</sheetData>`);
+  return xml.replace(/<dimension ref="[^"]*"\/>/, `<dimension ref="A1:R${lastRow}"/>`);
 }
 
 /** URL slug for store-specific share links (?store=watercrest). */

@@ -5,7 +5,9 @@ import {
   parseSaId,
   normalizeGender,
   buildCsiRows,
-  parseBatchCsv,
+  parseCandidateSheet,
+  sheetMatchesCandidates,
+  fillTemplateSheetXml,
   storeSlug,
   buildStoreSubmissionLink,
   CSI_HEADERS,
@@ -71,20 +73,69 @@ describe("CSI supplier template rows", () => {
   });
 });
 
-describe("batch CSV parsing", () => {
-  test("skips a header row and fills gender/DOB from the ID", () => {
-    const rows = parseBatchCsv("ID Number,Surname,First Name,Gender,Date of Birth\n0608076300086,Mbanyaru,Ahluma,,\n7501015001089,Doe,Jane,FEMALE,1975-01-01");
+describe("Excel candidate list", () => {
+  const NOTE = ["Note: please do not add rows or columns to this spreadsheet, the headings must appear on row 2 and all candidates to follow from row 3."];
+  const HEAD = ["ID Number (Required)", "Surname (Required)", "First Name (Required)", "Gender (M/F/U)", "Date of Birth \nYYYY-MM-DD"];
+
+  test("reads candidates from row 3 and fills gender and date of birth from the ID", () => {
+    const rows = parseCandidateSheet([NOTE, HEAD,
+      ["0608076300086", "Mbanyaru", "Ahluma", "", ""],
+      ["7501015001089", "Doe", "Jane", "FEMALE", "1975-01-01"],
+      ["", "", "", "", ""],
+    ]);
     expect(rows.length).toBe(2);
-    expect(rows[0].first_name).toBe("Ahluma");
-    expect(rows[0].gender).toBe("M");
-    expect(rows[0].date_of_birth).toBe("2006-08-07");
+    expect(rows[0]).toEqual({ id_number: "0608076300086", surname: "Mbanyaru", first_name: "Ahluma", gender: "M", date_of_birth: "2006-08-07" });
     expect(rows[1].gender).toBe("F");
     expect(rows[1].date_of_birth).toBe("1975-01-01");
   });
-  test("parses headerless rows", () => {
-    const rows = parseBatchCsv("0608076300086,Mbanyaru,Ahluma");
-    expect(rows.length).toBe(1);
-    expect(rows[0].surname).toBe("Mbanyaru");
+
+  test("restores leading zeros Excel dropped from a numeric ID", () => {
+    const rows = parseCandidateSheet([NOTE, HEAD, [608076300086, "Mbanyaru", "Ahluma"]]);
+    expect(rows[0].id_number).toBe("0608076300086");
+    expect(rows[0].date_of_birth).toBe("2006-08-07");
+  });
+
+  test("keeps passport numbers as typed and reads an Excel date cell", () => {
+    const rows = parseCandidateSheet([NOTE, HEAD, ["A12345678", "Moyo", "Tendai", "M", 32874]]);
+    expect(rows[0].id_number).toBe("A12345678");
+    expect(rows[0].date_of_birth).toBe("1990-01-01");
+  });
+
+  test("an empty template gives no candidates", () => {
+    expect(parseCandidateSheet([NOTE, HEAD])).toEqual([]);
+  });
+});
+
+describe("which sheet the order downloads", () => {
+  const fromSheet = [
+    { id_number: "0608076300086", surname: "Mbanyaru", first_name: "Ahluma" },
+    { id_number: "7501015001089", surname: "Doe", first_name: "Jane" },
+  ];
+  test("the uploaded file is kept when the candidates are unchanged", () => {
+    expect(sheetMatchesCandidates(fromSheet, fromSheet.map((c) => ({ ...c, surname: ` ${c.surname.toUpperCase()} ` })))).toBe(true);
+  });
+  test("the uploaded file is not kept once a candidate is edited, added or removed", () => {
+    expect(sheetMatchesCandidates(fromSheet, [fromSheet[0], { ...fromSheet[1], id_number: "7501015001080" }])).toBe(false);
+    expect(sheetMatchesCandidates(fromSheet, [fromSheet[0]])).toBe(false);
+    expect(sheetMatchesCandidates(fromSheet, [...fromSheet, fromSheet[0]])).toBe(false);
+    expect(sheetMatchesCandidates([], [])).toBe(false);
+  });
+});
+
+describe("generated sheet from the template", () => {
+  const TEMPLATE = '<worksheet><dimension ref="A1:R2"/><sheetData><row r="1" ht="48"><c r="A1" s="3" t="s"><v>0</v></c></row><row r="2" ht="30.75"><c r="A2" s="4" t="s"><v>1</v></c></row><row r="3"/></sheetData><mergeCells count="1"><mergeCell ref="A1:E1"/></mergeCells></worksheet>';
+  test("candidates start on row 3 as text and the headings stay untouched", () => {
+    const xml = fillTemplateSheetXml(TEMPLATE, [
+      ["0106100566087", "Zikode & Sons", "Ayanda", "F", "2001-06-10"],
+      ["7501015001089", "Doe", "Jane", "F", "1975-01-01"],
+    ]);
+    expect(xml).toContain('<row r="1" ht="48"><c r="A1" s="3" t="s"><v>0</v></c></row><row r="2" ht="30.75">');
+    expect(xml).toContain('<c r="A3" t="inlineStr"><is><t xml:space="preserve">0106100566087</t></is></c>');
+    expect(xml).toContain("Zikode &amp; Sons");
+    expect(xml).toContain('<c r="B4" t="inlineStr">');
+    expect(xml).toContain('<dimension ref="A1:R4"/>');
+    expect(xml).toContain('<mergeCell ref="A1:E1"/>');
+    expect(xml.match(/<row r="3"/g).length).toBe(1);
   });
 });
 

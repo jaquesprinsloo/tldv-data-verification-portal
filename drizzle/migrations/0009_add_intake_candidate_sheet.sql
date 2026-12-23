@@ -1,0 +1,2 @@
+ALTER TABLE public.manual_risk_intakes ADD COLUMN IF NOT EXISTS candidate_sheet jsonb;
+COMMENT ON COLUMN public.manual_risk_intakes.candidate_sheet IS 'Original Excel candidate list uploaded with the request: {name, path, uploaded_at}. Null when candidates were typed in.';
