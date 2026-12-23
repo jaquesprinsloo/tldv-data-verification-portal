@@ -13,11 +13,10 @@ import { SubmissionAudioGuide } from "@/components/manual-risk/SubmissionAudioGu
 import type { SubmissionDemoAction, SubmissionGuideStep } from "@/components/manual-risk/submissionGuideSteps";
 import { isSubmissionAccount } from "../../supabase/functions/intake-public/accountRules";
 import preApplicheckLogo from "@/assets/preapplicheck-logo-mark.png";
-import { buildOrderNumberBase, parseSaId, parseBatchCsv, storeSlug, type IntakeCandidate } from "@/components/manual-risk/intakeLogic";
+import { buildOrderNumberBase, parseSaId, parseBatchCsv, storeSlug, selectIntakeFiles, intakeFileContentType, INTAKE_MAX_FILES, INTAKE_FILE_LIMITS_LABEL, INTAKE_FILE_ACCEPT, type IntakeCandidate } from "@/components/manual-risk/intakeLogic";
 
 const sb = supabase as any;
 const INDEMNITY_BUCKET = "manual-risk-indemnities";
-const ALLOWED_DOC_TYPES = ["application/pdf", "image/jpeg", "image/png", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
 
 type Store = { id: string; client_name: string };
 type CandidateRow = IntakeCandidate & { key: string; genderExplicit: boolean };
@@ -67,6 +66,7 @@ export default function SubmitRequest() {
   const [batchRows, setBatchRows] = useState<CandidateRow[]>([]);
   const [consent, setConsent] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
+  const [fileWarnings, setFileWarnings] = useState<{ name: string; reason: string }[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   const [result, setResult] = useState<{ order_number: string } | null>(null);
@@ -150,13 +150,12 @@ export default function SubmitRequest() {
 
   const onFilesChosen = (list: FileList | null) => {
     if (!list) return;
-    const ok: File[] = [];
-    for (const f of Array.from(list)) {
-      if (f.size > 10 * 1024 * 1024) { toast.error(`"${f.name}" is larger than 10MB`); continue; }
-      if (f.type && !ALLOWED_DOC_TYPES.includes(f.type)) { toast.error(`"${f.name}" is not a PDF, image or Word document`); continue; }
-      ok.push(f);
+    const { files: next, rejected } = selectIntakeFiles(files, Array.from(list));
+    setFiles(next);
+    setFileWarnings(rejected);
+    if (rejected.length) {
+      toast.error(`${rejected.length} file${rejected.length === 1 ? " was" : "s were"} not attached. See the list under Documents.`);
     }
-    setFiles((prev) => [...prev, ...ok].slice(0, 10));
   };
 
   const validateCandidate = (c: CandidateRow) => {
@@ -204,7 +203,7 @@ export default function SubmitRequest() {
         if (upUrlErr || !up?.path || !up?.token) throw new Error(`"${f.name}" could not be uploaded: ${up?.error || "please try again"}`);
         const path = up.path as string;
         const { error: upErr } = await sb.storage.from(INDEMNITY_BUCKET).uploadToSignedUrl(path, up.token, f, {
-          contentType: f.type || "application/pdf",
+          contentType: intakeFileContentType(f.name) || f.type || "application/pdf",
         });
         if (upErr) throw new Error(`"${f.name}" could not be uploaded: ${upErr.message}`);
         paths.push(path);
@@ -248,7 +247,7 @@ export default function SubmitRequest() {
     setMode(null);
     setBatchRows([]);
     setConsent(false);
-    setFiles([]);
+    setFiles([]); setFileWarnings([]);
     setResult(null);
     setLookupDone(false);
     setStep(1);
@@ -567,16 +566,37 @@ export default function SubmitRequest() {
                     <div>
                       <h2 className="text-lg font-semibold mb-1">Documents</h2>
                       <p className="text-sm text-muted-foreground">
-                        Attach the signed indemnity (and any other consent documents). PDF, image or Word files up to 10MB.
+                        Attach the signed indemnity (and any other consent documents). PDF, photo (JPG, PNG, HEIC, WEBP) or Word files, {INTAKE_FILE_LIMITS_LABEL}.
                       </p>
                     </div>
                     <label className="block">
-                      <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" className="hidden"
+                      <input type="file" multiple accept={INTAKE_FILE_ACCEPT} className="hidden"
                         onChange={(e) => { onFilesChosen(e.target.files); e.currentTarget.value = ""; }} />
                       <span className="inline-flex items-center justify-center min-h-[44px] rounded-md border border-dashed px-4 py-2 text-sm hover:bg-muted/50 cursor-pointer">
                         <FileUp className="h-4 w-4 mr-2" /> Choose files to upload
                       </span>
                     </label>
+                    <p className="text-sm text-muted-foreground" data-testid="attachment-count">
+                      {files.length} of {INTAKE_MAX_FILES} files attached
+                    </p>
+                    {fileWarnings.length > 0 && (
+                      <div role="alert" className="rounded-md border border-red-600 bg-red-50 p-3 text-sm text-red-800">
+                        <div className="flex items-start justify-between gap-3">
+                          <p className="font-semibold">
+                            {fileWarnings.length} file{fileWarnings.length === 1 ? " was" : "s were"} not attached
+                          </p>
+                          <button type="button" className="min-w-[44px] min-h-[44px] -m-2 flex items-center justify-center"
+                            onClick={() => setFileWarnings([])} aria-label="Dismiss attachment warning">
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                        <ul className="mt-1 list-disc pl-5 space-y-0.5">
+                          {fileWarnings.map((w, i) => (
+                            <li key={i} className="break-words">"{w.name}" {w.reason}.</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                     {files.length > 0 && (
                       <ul className="space-y-1">
                         {files.map((f, i) => (

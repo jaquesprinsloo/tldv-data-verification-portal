@@ -132,3 +132,57 @@ export function buildStoreSubmissionLink(origin: string, clientId: string): stri
   link.searchParams.set("client", clientId);
   return link.href;
 }
+
+/* ── Submission attachments ───────────────────────────────────────────── */
+
+/** Largest single attachment a submission accepts. The limit is per file, not per submission. */
+export const INTAKE_MAX_FILE_BYTES = 10 * 1024 * 1024;
+/** Most attachments one submission accepts; matches the server's limit on document paths. */
+export const INTAKE_MAX_FILES = 20;
+/** Shown under the Documents heading so the limits are known before choosing files. */
+export const INTAKE_FILE_LIMITS_LABEL = "up to 10 MB per file, max 20 files";
+/** File picker filter; matches the extensions the server accepts. */
+export const INTAKE_FILE_ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx";
+
+const INTAKE_FILE_TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  heic: "image/heic",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+};
+
+type IntakeFileLike = { name: string; size: number };
+
+/** Content type for an attachment, taken from its extension because phones often send HEIC with no type. */
+export function intakeFileContentType(fileName: string): string | null {
+  const ext = (fileName ?? "").toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? "";
+  return INTAKE_FILE_TYPES[ext] ?? null;
+}
+
+/**
+ * Decides which newly chosen files join the attachment list. Nothing is dropped
+ * silently: every file left out comes back with the reason to show the user.
+ */
+export function selectIntakeFiles<T extends IntakeFileLike>(existing: T[], incoming: T[]): {
+  files: T[];
+  rejected: { name: string; reason: string }[];
+} {
+  const files = [...existing];
+  const rejected: { name: string; reason: string }[] = [];
+  for (const f of incoming) {
+    if (!intakeFileContentType(f.name)) {
+      rejected.push({ name: f.name, reason: "is not a PDF, photo (JPG, PNG, HEIC, WEBP) or Word document" });
+    } else if (f.size > INTAKE_MAX_FILE_BYTES) {
+      rejected.push({ name: f.name, reason: "is larger than 10 MB" });
+    } else if (files.length >= INTAKE_MAX_FILES) {
+      rejected.push({ name: f.name, reason: `was not added because a submission can hold at most ${INTAKE_MAX_FILES} files` });
+    } else {
+      files.push(f);
+    }
+  }
+  return { files, rejected };
+}
