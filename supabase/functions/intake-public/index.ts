@@ -110,6 +110,10 @@ const SubmitSchema = z.object({
   }),
   candidates: z.array(CandidateSchema).min(1).max(200),
   indemnity_paths: z.array(z.string().regex(/^intake\/[\w.\-\/]+$/, 'Invalid document path')).min(1).max(20),
+  candidate_sheet: z.object({
+    name: z.string().trim().min(1).max(200).regex(/\.xlsx?$/i, 'Excel file required'),
+    path: z.string().regex(/^intake\/[\w.\-\/]+\.xlsx?$/i, 'Invalid Excel path'),
+  }).optional(),
   notes: z.string().trim().max(2000).optional().or(z.literal('')),
 });
 
@@ -143,6 +147,7 @@ async function isPortalUser(req: Request): Promise<boolean> {
 
 const UploadUrlSchema = z.object({
   action: z.literal('upload_url'),
+  purpose: z.enum(['document', 'candidate_sheet']).optional().default('document'),
   file_name: z.string().trim().min(1).max(200),
 });
 const ALLOWED_EXT = /\.(pdf|png|jpe?g|webp|heic|docx?)$/i;
@@ -184,7 +189,7 @@ Deno.serve(async (req) => {
     // ── Signed one-time upload URL for intake documents ─────────────────
     if (raw.action === 'upload_url') {
       const parsed = UploadUrlSchema.safeParse(raw);
-      if (!parsed.success || !ALLOWED_EXT.test(parsed.data.file_name)) {
+      if (!parsed.success || !(parsed.data.purpose === 'candidate_sheet' ? /\.xlsx?$/i : ALLOWED_EXT).test(parsed.data.file_name)) {
         return new Response(JSON.stringify({ error: 'Unsupported file' }), {
           status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
@@ -280,7 +285,7 @@ Deno.serve(async (req) => {
     }
 
     // Every indemnity path must point at a real intake upload.
-    for (const p of input.indemnity_paths) {
+    for (const p of [...input.indemnity_paths, ...(input.candidate_sheet ? [input.candidate_sheet.path] : [])]) {
       const folder = p.split('/').slice(0, 2).join('/'); // intake/<upload-uuid>
       const fileName = p.split('/').pop() ?? '';
       const { data: files } = await supabaseAdmin.storage
@@ -326,6 +331,7 @@ Deno.serve(async (req) => {
         submitter_phone: input.submitter.phone || null,
         consent_confirmed_at: now.toISOString(),
         indemnity_files: indemnityFiles,
+        candidate_sheet: input.candidate_sheet ? { ...input.candidate_sheet, uploaded_at: now.toISOString() } : null,
         notes: input.notes || null,
         status: 'pending',
         source: 'public_form',

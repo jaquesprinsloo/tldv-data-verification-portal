@@ -9,11 +9,10 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { ChevronDown, ChevronRight, Download, FileSpreadsheet, Inbox, Loader2, PlayCircle, RefreshCw, Trash2 } from "lucide-react";
-import * as XLSX from "xlsx";
+import JSZip from "jszip";
 import { blobToBase64Client } from "./intakeClientUtils";
 import {
-  buildCsiRows, buildOrderNumberBase, CSI_HEADERS, CSI_INSTRUCTION,
-  CSI_LICENSE_NOTE, CSI_QUALIFICATION_NOTE, CSI_SOCIAL_NOTE,
+  buildCsiRows, buildOrderNumberBase, fillTemplateSheetXml,
 } from "./intakeLogic";
 
 const sb = supabase as any;
@@ -31,6 +30,7 @@ type IntakeRow = {
   submission_type: string; submitter_name: string; submitter_email: string;
   submitter_phone: string | null; consent_confirmed_at: string;
   indemnity_files: IndemnityMeta[] | null; notes: string | null;
+  candidate_sheet?: { name: string; path: string; uploaded_at?: string } | null;
   status: string; created_at: string;
 };
 
@@ -86,38 +86,36 @@ export default function IntakeTab({ clients, userId }: { clients: any[]; userId:
 
   const pendingCount = rows.length;
 
-  const downloadCsi = (row: IntakeRow) => {
-    const candidates = cands[row.id] ?? [];
-    const aoa: (string | undefined)[][] = [
-      [CSI_INSTRUCTION, "", "", "", "", CSI_QUALIFICATION_NOTE, "", "", "", "", "", CSI_SOCIAL_NOTE, "", "", "", "", "", CSI_LICENSE_NOTE],
-      [], // spacer row (template row 2 in xlsx terms: blank)
-      [...CSI_HEADERS],
-      ...buildCsiRows(candidates),
-    ];
-    // Remove the blank spacer: template row 1 = instruction, row 2 = headers.
-    aoa.splice(1, 1);
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.aoa_to_sheet(aoa);
-    // Supplier reads ID numbers as text so leading zeros survive.
-    for (let r = 2; r <= 2 + candidates.length - 1; r++) {
-      const cell = ws[XLSX.utils.encode_cell({ r, c: 0 })];
-      if (cell) cell.t = "s";
-    }
-    XLSX.utils.book_append_sheet(wb, ws, "Sheet1");
-    const out = XLSX.write(wb, { bookType: "xls", type: "array" });
-    const blob = new Blob([out], { type: "application/vnd.ms-excel" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `CSI ${row.order_number}.xls`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const downloadCsi = async (row: IntakeRow) => {
+    try {
+      let blob: Blob;
+      let name: string;
+      if (row.candidate_sheet?.path) {
+        const { data, error } = await sb.storage.from(INDEMNITY_BUCKET).download(row.candidate_sheet.path);
+        if (error || !data) throw error ?? new Error("Original Excel file not found");
+        blob = data;
+        name = row.candidate_sheet.name;
+      } else {
+        const response = await fetch("/templates/TLDV_Import_format.xlsx");
+        if (!response.ok) throw new Error("Could not load the Excel template");
+        const zip = await JSZip.loadAsync(await response.arrayBuffer());
+        const sheet = zip.file("xl/worksheets/sheet1.xml");
+        if (!sheet) throw new Error("Excel template worksheet not found");
+        zip.file("xl/worksheets/sheet1.xml", fillTemplateSheetXml(await sheet.async("string"), buildCsiRows(cands[row.id] ?? [])));
+        blob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+        name = `CSI ${row.order_number}.xlsx`;
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = url; a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { toast.error(`Could not download Excel sheet: ${(e as Error).message}`); }
   };
 
   const mirrorIndemnitiesToOneDrive = async (submissionId: string, orderNumber: string, files: IndemnityMeta[], clientNameValue: string) => {
     const updated = [...files];
     for (let i = 0; i < updated.length; i++) {
       const f = updated[i];
+      if (f.source === "candidate_sheet") continue;
       try {
         const { data: blobData, error: dlErr } = await sb.storage.from(INDEMNITY_BUCKET).download(f.path);
         if (dlErr) throw dlErr;
@@ -165,7 +163,10 @@ export default function IntakeTab({ clients, userId }: { clients: any[]; userId:
           requested_checks: ["id_verification", "risk_assessment"],
           created_by: userId,
           recipients: [{ name: row.submitter_name, email: row.submitter_email, primary: true }],
-          indemnity_files: row.indemnity_files ?? [],
+          indemnity_files: [...(row.indemnity_files ?? []), ...(row.candidate_sheet?.path ? [{
+            ...row.candidate_sheet, source: "candidate_sheet",
+            content_type: /\.xlsx$/i.test(row.candidate_sheet.name) ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "application/vnd.ms-excel",
+          }] : [])],
           notes: row.notes,
         })
         .select("id").single();
@@ -185,7 +186,8 @@ export default function IntakeTab({ clients, userId }: { clients: any[]; userId:
       if (candErr) throw candErr;
 
       if (row.indemnity_files?.length) {
-        await mirrorIndemnitiesToOneDrive(sub.id, row.order_number, row.indemnity_files, clientName(row.client_id));
+        const allFiles = [...row.indemnity_files, ...(row.candidate_sheet?.path ? [{ ...row.candidate_sheet, source: "candidate_sheet" }] : [])];
+        await mirrorIndemnitiesToOneDrive(sub.id, row.order_number, allFiles, clientName(row.client_id));
       }
 
       const { error: upErr } = await sb.from("manual_risk_intakes")
@@ -220,7 +222,7 @@ export default function IntakeTab({ clients, userId }: { clients: any[]; userId:
     if (!confirm(`Discard request ${row.order_number}? This permanently removes the request, its candidates and the uploaded documents.`)) return;
     setBusyId(row.id);
     try {
-      const paths = (row.indemnity_files ?? []).map((f) => f.path).filter(Boolean);
+      const paths = [...(row.indemnity_files ?? []).map((f) => f.path), row.candidate_sheet?.path].filter(Boolean);
       if (paths.length) {
         const { error: rmErr } = await sb.storage.from(INDEMNITY_BUCKET).remove(paths);
         if (rmErr) toast.warning(`Some documents could not be removed from storage: ${rmErr.message}`);

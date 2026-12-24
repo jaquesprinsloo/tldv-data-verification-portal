@@ -13,7 +13,7 @@ import { SubmissionAudioGuide } from "@/components/manual-risk/SubmissionAudioGu
 import type { SubmissionDemoAction, SubmissionGuideStep } from "@/components/manual-risk/submissionGuideSteps";
 import { isSubmissionAccount } from "../../supabase/functions/intake-public/accountRules";
 import preApplicheckLogo from "@/assets/preapplicheck-logo-mark.png";
-import { buildOrderNumberBase, parseSaId, parseBatchCsv, storeSlug, selectIntakeFiles, intakeFileContentType, INTAKE_MAX_FILES, INTAKE_FILE_LIMITS_LABEL, INTAKE_FILE_ACCEPT, type IntakeCandidate } from "@/components/manual-risk/intakeLogic";
+import { buildOrderNumberBase, parseSaId, parseCandidateSheet, sheetMatchesCandidates, CANDIDATE_TEMPLATE_URL, CANDIDATE_TEMPLATE_FILE_NAME, CANDIDATE_SHEET_ACCEPT, storeSlug, selectIntakeFiles, intakeFileContentType, INTAKE_MAX_FILES, INTAKE_FILE_LIMITS_LABEL, INTAKE_FILE_ACCEPT, type IntakeCandidate } from "@/components/manual-risk/intakeLogic";
 
 const sb = supabase as any;
 const INDEMNITY_BUCKET = "manual-risk-indemnities";
@@ -67,6 +67,8 @@ export default function SubmitRequest() {
   const [consent, setConsent] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [fileWarnings, setFileWarnings] = useState<{ name: string; reason: string }[]>([]);
+  const [candidateSheet, setCandidateSheet] = useState<{ file: File; candidates: IntakeCandidate[] } | null>(null);
+  const [sheetLoading, setSheetLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const [result, setResult] = useState<{ order_number: string } | null>(null);
@@ -158,6 +160,28 @@ export default function SubmitRequest() {
     }
   };
 
+  const onCandidateSheetChosen = async (file?: File) => {
+    if (!file) return;
+    if (!/\.xlsx?$/i.test(file.name)) { toast.error("Upload an Excel file (.xls or .xlsx)"); return; }
+    if (file.size > 10 * 1024 * 1024) { toast.error("The Excel list must be no larger than 10 MB"); return; }
+    setSheetLoading(true);
+    try {
+      const XLSX = await import("xlsx");
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1, defval: "", raw: true });
+      const parsed = parseCandidateSheet(rows);
+      if (!parsed.length) throw new Error("No candidates found. Keep the headings on row 2 and enter candidates from row 3.");
+      if (parsed.length > 200) throw new Error("A batch can contain up to 200 candidates.");
+      const populatedRows = rows.slice(2).filter((r) => r.slice(0, 5).some((v) => String(v ?? "").trim()));
+      if (populatedRows.length !== parsed.length) throw new Error("Some candidate rows are incomplete. Every candidate needs an ID number, surname and first name. Correct the file and upload it again.");
+      setBatchRows(parsed.map((c) => ({ ...c, key: crypto.randomUUID(), genderExplicit: !!c.gender })));
+      setCandidateSheet({ file, candidates: parsed });
+      toast.success(`${parsed.length} candidate(s) loaded from Excel`);
+    } catch (e) { toast.error((e as Error).message || "Could not read the Excel file"); }
+    finally { setSheetLoading(false); }
+  };
+
   const validateCandidate = (c: CandidateRow) => {
     const id = c.id_number.trim();
     if (!id) return "Every candidate needs an ID number";
@@ -208,6 +232,19 @@ export default function SubmitRequest() {
         if (upErr) throw new Error(`"${f.name}" could not be uploaded: ${upErr.message}`);
         paths.push(path);
       }
+      let sheetMeta: { name: string; path: string } | undefined;
+      if (mode === "batch" && candidateSheet && sheetMatchesCandidates(candidateSheet.candidates, candidates)) {
+        const f = candidateSheet.file;
+        const { data: up, error: upUrlErr } = await supabase.functions.invoke("intake-public", {
+          body: { action: "upload_url", file_name: f.name, purpose: "candidate_sheet" },
+        });
+        if (upUrlErr || !up?.path || !up?.token) throw new Error("Could not prepare the Excel list upload");
+        const { error: upErr } = await sb.storage.from(INDEMNITY_BUCKET).uploadToSignedUrl(up.path, up.token, f, {
+          contentType: /\.xlsx$/i.test(f.name) ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "application/vnd.ms-excel",
+        });
+        if (upErr) throw new Error(`Excel list could not be uploaded: ${upErr.message}`);
+        sheetMeta = { name: f.name, path: up.path };
+      }
       const { data, error } = await supabase.functions.invoke("intake-public", {
         body: {
           action: "submit",
@@ -228,6 +265,7 @@ export default function SubmitRequest() {
             date_of_birth: c.date_of_birth ?? null,
           })),
           indemnity_paths: paths,
+          candidate_sheet: sheetMeta,
           notes: "",
         },
       });
@@ -247,7 +285,7 @@ export default function SubmitRequest() {
     setMode(null);
     setBatchRows([]);
     setConsent(false);
-    setFiles([]); setFileWarnings([]);
+    setFiles([]); setFileWarnings([]); setCandidateSheet(null);
     setResult(null);
     setLookupDone(false);
     setStep(1);
@@ -516,23 +554,17 @@ export default function SubmitRequest() {
                   <CardContent className="pt-6 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <h2 className="text-lg font-semibold">Candidates ({batchRows.length})</h2>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
+                        <Button type="button" variant="outline" size="sm" asChild>
+                          <a href={CANDIDATE_TEMPLATE_URL} download={CANDIDATE_TEMPLATE_FILE_NAME}>Download blank Excel</a>
+                        </Button>
                         <label className="inline-flex">
-                          <input type="file" accept=".csv,text/csv,.txt" className="hidden" onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (!f) return;
-                            const reader = new FileReader();
-                            reader.onload = () => {
-                              const parsed = parseBatchCsv(String(reader.result ?? ""));
-                              if (!parsed.length) { toast.error("No candidate rows found in that file"); return; }
-                              setBatchRows(parsed.map((c) => ({ ...c, key: crypto.randomUUID(), genderExplicit: !!c.gender })));
-                              toast.success(`${parsed.length} candidate(s) loaded`);
-                            };
-                            reader.readAsText(f);
+                          <input type="file" accept={CANDIDATE_SHEET_ACCEPT} className="hidden" onChange={(e) => {
+                            void onCandidateSheetChosen(e.target.files?.[0]);
                             e.currentTarget.value = "";
                           }} />
-                          <Button type="button" variant="outline" size="sm" onClick={(e) => (e.currentTarget.parentElement?.querySelector("input") as HTMLInputElement)?.click()}>
-                            <FileUp className="h-4 w-4 mr-1" /> Upload CSV list
+                          <Button type="button" variant="outline" size="sm" disabled={sheetLoading} onClick={(e) => (e.currentTarget.parentElement?.querySelector("input") as HTMLInputElement)?.click()}>
+                            {sheetLoading ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <FileUp className="h-4 w-4 mr-1" />} Upload Excel list
                           </Button>
                         </label>
                         <Button type="button" variant="outline" size="sm" onClick={() => setBatchRows((r) => [...r, emptyCandidate()])}>
@@ -541,9 +573,16 @@ export default function SubmitRequest() {
                       </div>
                     </div>
                     <p className="text-sm text-muted-foreground">
-                      Type a 13-digit ID number and the gender and date of birth fill in automatically. Or upload a CSV
-                      with columns: ID number, Surname, First name, Gender, Date of birth.
+                      Download the blank Excel template, enter candidates from row 3, then upload the filled-in .xls or .xlsx file.
+                      Keep the headings on row 2. Gender and date of birth fill in automatically from a 13-digit SA ID number.
                     </p>
+                    {candidateSheet && (
+                      <p className="text-sm" data-testid="candidate-sheet-status">
+                        Loaded: <strong>{candidateSheet.file.name}</strong>. {sheetMatchesCandidates(candidateSheet.candidates, batchRows)
+                          ? "The original Excel file will be saved with this submission."
+                          : "Candidates have been changed on screen. A fresh sheet will be generated for this submission instead."}
+                      </p>
+                    )}
                   </CardContent>
                 </Card>
                 {batchRows.map((row, idx) => (
