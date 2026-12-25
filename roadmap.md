@@ -22,5 +22,5 @@
 
 - [x] Apply confirmed appointment-end deletion policy and admin@tldv.co.za privacy contact to versioned client registration; master End appointment action purges personal evidence and activity records after disabling access.
 
-- [ ] Stage 2: Excel-only import and original template download.
-- [ ] Stage 2: Preserve original sheet and style generated downloads; verify browser flows.
+- [x] Stage 2: Excel-only import and original template download; byte-for-byte template and candidate population verified.
+- [x] Stage 2: Original sheet upload/download and styled generated download verified using a temporary test profile and mocked waiting records; no real submission or confirmation email sent.

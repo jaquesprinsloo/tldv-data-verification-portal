@@ -233,7 +233,7 @@ export default function SubmitRequest() {
         paths.push(path);
       }
       let sheetMeta: { name: string; path: string } | undefined;
-      if (mode === "batch" && candidateSheet && sheetMatchesCandidates(candidateSheet.candidates, candidates)) {
+      if (mode === "batch" && candidateSheet) {
         const f = candidateSheet.file;
         const { data: up, error: upUrlErr } = await supabase.functions.invoke("intake-public", {
           body: { action: "upload_url", file_name: f.name, purpose: "candidate_sheet" },
@@ -580,7 +580,7 @@ export default function SubmitRequest() {
                       <p className="text-sm" data-testid="candidate-sheet-status">
                         Loaded: <strong>{candidateSheet.file.name}</strong>. {sheetMatchesCandidates(candidateSheet.candidates, batchRows)
                           ? "The original Excel file will be saved with this submission."
-                          : "Candidates have been changed on screen. A fresh sheet will be generated for this submission instead."}
+                          : "Candidates have been changed on screen. The original Excel file will still be saved unchanged; update and re-upload it if you want the file to reflect those changes."}
                       </p>
                     )}
                   </CardContent>

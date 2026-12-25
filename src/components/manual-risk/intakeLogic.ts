@@ -155,9 +155,8 @@ const sameText = (a?: string | null, b?: string | null) =>
   (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
 
 /**
- * The uploaded Excel file is kept as the order's sheet only while the candidates
- * being submitted are exactly the ones read from it; after an edit on screen the
- * file no longer describes the order and a fresh sheet is generated instead.
+ * Detects edits to the candidates after import so the form can warn that the
+ * original spreadsheet no longer reflects them. The original is always retained.
  */
 export function sheetMatchesCandidates(fromSheet: IntakeCandidate[], submitted: IntakeCandidate[]): boolean {
   return fromSheet.length > 0 && fromSheet.length === submitted.length && fromSheet.every((c, i) =>

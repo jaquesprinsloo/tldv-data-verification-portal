@@ -106,15 +106,15 @@ describe("Excel candidate list", () => {
   });
 });
 
-describe("which sheet the order downloads", () => {
+describe("candidate edits after Excel import", () => {
   const fromSheet = [
     { id_number: "0608076300086", surname: "Mbanyaru", first_name: "Ahluma" },
     { id_number: "7501015001089", surname: "Doe", first_name: "Jane" },
   ];
-  test("the uploaded file is kept when the candidates are unchanged", () => {
+  test("detects unchanged candidates", () => {
     expect(sheetMatchesCandidates(fromSheet, fromSheet.map((c) => ({ ...c, surname: ` ${c.surname.toUpperCase()} ` })))).toBe(true);
   });
-  test("the uploaded file is not kept once a candidate is edited, added or removed", () => {
+  test("detects a candidate edited, added or removed", () => {
     expect(sheetMatchesCandidates(fromSheet, [fromSheet[0], { ...fromSheet[1], id_number: "7501015001080" }])).toBe(false);
     expect(sheetMatchesCandidates(fromSheet, [fromSheet[0]])).toBe(false);
     expect(sheetMatchesCandidates(fromSheet, [...fromSheet, fromSheet[0]])).toBe(false);
