@@ -2325,6 +2325,119 @@ export type Database = {
           },
         ]
       }
+      online_candidate_consents: {
+        Row: {
+          cellphone: string
+          consent_pdf_path: string
+          conviction_details: string | null
+          created_at: string
+          evidence: NonNullable<Json>
+          first_name: string
+          gender: string
+          id: string
+          id_number: string
+          identity_path: string
+          physical_address: string
+          previously_convicted: boolean
+          requester_name: string
+          requester_type: string
+          requesting_person: string | null
+          selfie_path: string
+          session_id: string
+          signature_path: string
+          signed_at: string
+          status: string
+          surname: string
+          terms_hash: string
+          terms_snapshot: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          cellphone: string
+          consent_pdf_path: string
+          conviction_details?: string | null
+          created_at?: string
+          evidence: NonNullable<Json>
+          first_name: string
+          gender: string
+          id: string
+          id_number: string
+          identity_path: string
+          physical_address: string
+          previously_convicted: boolean
+          requester_name: string
+          requester_type: string
+          requesting_person?: string | null
+          selfie_path: string
+          session_id: string
+          signature_path: string
+          signed_at: string
+          status?: string
+          surname: string
+          terms_hash: string
+          terms_snapshot: NonNullable<Json>
+        }
+        Update: {
+          cellphone?: string
+          consent_pdf_path?: string
+          conviction_details?: string | null
+          created_at?: string
+          evidence?: NonNullable<Json>
+          first_name?: string
+          gender?: string
+          id?: string
+          id_number?: string
+          identity_path?: string
+          physical_address?: string
+          previously_convicted?: boolean
+          requester_name?: string
+          requester_type?: string
+          requesting_person?: string | null
+          selfie_path?: string
+          session_id?: string
+          signature_path?: string
+          signed_at?: string
+          status?: string
+          surname?: string
+          terms_hash?: string
+          terms_snapshot?: NonNullable<Json>
+        }
+        Relationships: []
+      }
+      online_consent_sessions: {
+        Row: {
+          created_at: string
+          expires_at: string
+          id: string
+          ip_hash: string
+          state: string
+          terms: NonNullable<Json>
+          token_hash: string
+          upload_paths: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          ip_hash: string
+          state?: string
+          terms: NonNullable<Json>
+          token_hash: string
+          upload_paths?: NonNullable<Json>
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          ip_hash?: string
+          state?: string
+          terms?: NonNullable<Json>
+          token_hash?: string
+          upload_paths?: NonNullable<Json>
+        }
+        Relationships: []
+      }
       pending_document_uploads: {
         Row: {
           account_id: string
@@ -3550,6 +3663,10 @@ export type Database = {
           _user_id: string
         }
         Returns: boolean
+      }
+      start_online_consent_session: {
+        Args: { _ip_hash: string; _terms: Json; _token_hash: string }
+        Returns: string
       }
       submit_candex_application: {
         Args: {

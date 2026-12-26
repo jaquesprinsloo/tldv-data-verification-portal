@@ -14,3 +14,5 @@
 - Client-facing account creation uses the role-checked `create_manual_risk_account` server function and shared AddAccountDialog; existing account update/delete policies remain unchanged to prevent broader write access.
 - Submission account eligibility is shared between the public intake function and selection UI; client-facing account history includes invoiced candidates while administrative Accounts retains its uninvoiced filter, so invoicing cannot hide released client records.
 - Shareable intake links use the selected account's ID; the plain submission URL stays sign-in gated for store browsing so sharing does not expose the public store directory.
+
+- Universal candidate consent uses service-only, short-lived secret sessions and a private bucket; signed evidence is copied away from mutable staging uploads and includes server UTC and exact consent text/hash. It must not create operational checks or expose candidate records publicly.

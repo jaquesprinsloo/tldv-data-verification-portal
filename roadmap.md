@@ -24,3 +24,8 @@
 
 - [x] Stage 2: Excel-only import and original template download; byte-for-byte template and candidate population verified.
 - [x] Stage 2: Original sheet upload/download and styled generated download verified using a temporary test profile and mocked waiting records; no real submission or confirmation email sent.
+
+- [ ] Stage 3: Build the universal four-phase candidate consent page and share link.
+- [ ] Stage 3: Secure private uploads, server-validated acceptance, signed PDF and evidence storage.
+- [ ] Stage 3: Verify validation, public isolation, signing and page behaviour.
+- [ ] Stage 4 (not part of Stage 3): Online Consents waiting tab and exact/near-match linking.

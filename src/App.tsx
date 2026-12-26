@@ -51,6 +51,7 @@ const PendingPolygraphReview = lazy(() => import("./pages/PendingPolygraphReview
 const CanDexPreScreening = lazy(() => import("./pages/CanDexPreScreening"));
 const CandexApplication = lazy(() => import("./pages/CandexApplication"));
 const SubmitRequest = lazy(() => import("./pages/SubmitRequest"));
+const OnlineCandidateConsent = lazy(() => import("./pages/OnlineCandidateConsent"));
 const ExaminerPortal = lazy(() => import("./pages/ExaminerPortal"));
 const ExaminerManagement = lazy(() => import("./pages/ExaminerManagement"));
 const ManualRiskAssessments = lazy(() => import("./pages/ManualRiskAssessments"));
@@ -67,7 +68,7 @@ const RouteAwareInstallButton = () => {
   // carries an invitation token, and on the 404 page (where a candidate with a
   // broken/stale link could otherwise see admin-app prompts).
   const hasToken = new URLSearchParams(location.search).has("token");
-  const candidatePaths = ["/candex-apply", "/preapplicheck-apply", "/submit-request"];
+  const candidatePaths = ["/candex-apply", "/preapplicheck-apply", "/submit-request", "/online-consent"];
   if (candidatePaths.includes(location.pathname) || location.pathname === "/privacy-policy" || hasToken) {
     return null;
   }
@@ -102,6 +103,7 @@ const App = () => (
             <Route path="/preapplicheck-apply" element={<CandexApplication />} />
             <Route path="/candex-apply" element={<CandexApplication />} />
             <Route path="/submit-request" element={<SubmitRequest />} />
+            <Route path="/online-consent" element={<OnlineCandidateConsent />} />
             <Route path="/examiner" element={<ExaminerPortal />} />
             <Route path="/install" element={<Install />} />
             <Route path="/privacy-policy" element={<PrivacyPolicy />} />

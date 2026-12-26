@@ -71,6 +71,13 @@
       "when": 1798044984487,
       "tag": "0009_add_intake_candidate_sheet",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798268453538,
+      "tag": "0010_online_candidate_consent",
+      "breakpoints": true
     }
   ]
 }

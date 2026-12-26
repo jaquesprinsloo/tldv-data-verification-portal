@@ -448,6 +448,21 @@ export function MrClientDashboardTab({
             >
               Copy shareable link
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText("https://portal.tldv.co.za/online-consent");
+                  toast.success("Universal candidate consent link copied");
+                } catch {
+                  toast.error("Could not copy the link. Use https://portal.tldv.co.za/online-consent");
+                }
+              }}
+            >
+              <ShieldCheck className="mr-2 h-4 w-4" /> Copy candidate consent link
+            </Button>
           </div>
         </div>
       </Card>
