@@ -1,4 +1,4 @@
-import { corsHeaders } from 'npm:@supabase/supabase-js@2.74.0/cors';
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2.74.0';
 import { InputSchema } from './schema.ts';
 import { CONSENT_BUCKET, CONSENT_ACCEPTANCES, detectConsentFile } from '../_shared/onlineConsentRules.ts';
@@ -15,11 +15,40 @@ Deno.serve(async req => {
   const parsed=InputSchema.safeParse(JSON.parse(body));
   if(!parsed.success)return reply({error:parsed.error.issues[0]?.message || 'Check the required fields.'});
   const input=parsed.data;
+  if(input.action === 'delete') {
+   const authorization=req.headers.get('authorization')||'';
+   const jwt=authorization.replace(/^Bearer\s+/i,'');
+   const {data:auth,error:authError}=await admin.auth.getUser(jwt);
+   if(authError || !auth?.user)return reply({error:'Sign in as a Master Admin to remove a consent.'});
+   const {data:role,error:roleError}=await admin.from('user_roles').select('role').eq('user_id',auth.user.id).eq('role','master_admin').maybeSingle();
+   if(roleError || !role)return reply({error:'Only a Master Admin can remove signed consents.'});
+   const {data:record,error:recordError}=await admin.from('online_candidate_consents').select('id').eq('id',input.reference).maybeSingle();if(recordError)throw recordError;
+   for(const folder of [`incoming/${input.reference}`,`signed/${input.reference}`]) {
+    const {data:files,error:listError}=await admin.storage.from(CONSENT_BUCKET).list(folder,{limit:100});if(listError)throw listError;
+    if(files?.length){const {error:removeError}=await admin.storage.from(CONSENT_BUCKET).remove(files.map(f=>`${folder}/${f.name}`));if(removeError)throw removeError;}
+   }
+   if(record){const {error}=await admin.from('online_candidate_consents').delete().eq('id',input.reference);if(error)throw error;}
+   const {error}=await admin.from('online_consent_sessions').delete().eq('id',input.reference);if(error)throw error;
+   return reply({success:true});
+  }
   if(input.action === 'begin') {
    const {data:settings,error}=await admin.from('popia_indemnity_settings').select('popia_text,indemnity_text,popia_audio_url,indemnity_audio_url').limit(1).single();
    if(error || !settings?.popia_text?.trim() || !settings?.indemnity_text?.trim())return reply({error:'Consent documents are unavailable. Please contact the person who sent you this link.'});
    const terms={popia_text:settings.popia_text,indemnity_text:settings.indemnity_text};
    const termsHash=await hash(JSON.stringify(terms));
+   // Event-driven cleanup: expired unfinished sessions and partial evidence must not accumulate.
+   const {data:expired}=await admin.from('online_consent_sessions').select('id,state').lt('expires_at',new Date().toISOString()).order('expires_at').limit(20);
+   for(const old of expired||[]) {
+    let clean=true;
+    const {data:record,error:recordError}=await admin.from('online_candidate_consents').select('id').eq('id',old.id).maybeSingle();
+    if(recordError)continue;
+    for(const folder of [`incoming/${old.id}`,...(record?[]:[`signed/${old.id}`])]) {
+     const {data:files,error:listError}=await admin.storage.from(CONSENT_BUCKET).list(folder,{limit:100});
+     if(listError){clean=false;break;}
+     if(files?.length){const {error}=await admin.storage.from(CONSENT_BUCKET).remove(files.map(f=>`${folder}/${f.name}`));if(error){clean=false;break;}}
+    }
+    if(clean)await admin.from('online_consent_sessions').delete().eq('id',old.id);
+   }
    const token=crypto.randomUUID().replaceAll('-','');
    const ip=req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unavailable';
    const {data:id,error:sessionError}=await admin.rpc('start_online_consent_session',{_token_hash:await hash(token),_ip_hash:await hash(ip+ Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')),_terms:{...terms,hash:termsHash}});

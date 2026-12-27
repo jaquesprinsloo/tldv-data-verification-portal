@@ -10,6 +10,7 @@ export const DetailsSchema = z.object({
 const Token = z.string().regex(/^[a-f0-9]{32}$/);
 const Location = z.object({status: z.enum(['captured','denied','unavailable','timeout']), latitude: z.number().min(-90).max(90).nullable(), longitude: z.number().min(-180).max(180).nullable(), accuracy: z.number().min(0).nullable()}).superRefine((v,c) => {if(v.status === 'captured' && (v.latitude === null || v.longitude === null || v.accuracy === null)) c.addIssue({code:z.ZodIssueCode.custom,message:'Captured location requires coordinates and accuracy.'});});
 export const InputSchema = z.discriminatedUnion('action', [
+ z.object({action:z.literal('delete'),reference:z.string().uuid()}),
  z.object({action:z.literal('begin'), website:z.string().max(0).optional()}),
  z.object({action:z.literal('upload'), token:Token, kind:z.enum(['identity','selfie','signature']), content_type:z.enum(['application/pdf','image/jpeg','image/png'])}),
  z.object({action:z.literal('submit'), token:Token, details:DetailsSchema,
