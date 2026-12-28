@@ -9,7 +9,7 @@ Deno.serve(async req => {
  if(req.method === 'OPTIONS')return new Response('ok',{headers:corsHeaders});
  if(req.method !== 'POST')return reply({error:'Use the online consent form to submit.'});
  let claimedId:string|null=null;
- const admin=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+ let admin: ReturnType<typeof createClient> | null = null;
  try {
   const body = await req.text(); if(body.length>30000)return reply({error:'The consent details are too long.'});
   const parsed=InputSchema.safeParse(JSON.parse(body));
@@ -18,10 +18,12 @@ Deno.serve(async req => {
   if(input.action === 'delete') {
    const authorization=req.headers.get('authorization')||'';
    const jwt=authorization.replace(/^Bearer\s+/i,'');
-   const {data:auth,error:authError}=await admin.auth.getUser(jwt);
+   const caller=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_ANON_KEY')!,{global:{headers:{Authorization:authorization}}});
+   const {data:auth,error:authError}=await caller.auth.getUser(jwt);
    if(authError || !auth?.user)return reply({error:'Sign in as a Master Admin to remove a consent.'});
-   const {data:role,error:roleError}=await admin.from('user_roles').select('role').eq('user_id',auth.user.id).eq('role','master_admin').maybeSingle();
-   if(roleError || !role)return reply({error:'Only a Master Admin can remove signed consents.'});
+   const {data:role,error:roleError}=await caller.rpc('is_master_admin',{_user_id:auth.user.id});
+   if(roleError || role!==true)return reply({error:'Only a Master Admin can remove signed consents.'});
+   admin=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
    const {data:record,error:recordError}=await admin.from('online_candidate_consents').select('id').eq('id',input.reference).maybeSingle();if(recordError)throw recordError;
    for(const folder of [`incoming/${input.reference}`,`signed/${input.reference}`]) {
     const {data:files,error:listError}=await admin.storage.from(CONSENT_BUCKET).list(folder,{limit:100});if(listError)throw listError;
@@ -31,6 +33,7 @@ Deno.serve(async req => {
    const {error}=await admin.from('online_consent_sessions').delete().eq('id',input.reference);if(error)throw error;
    return reply({success:true});
   }
+  admin=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
   if(input.action === 'begin') {
    const {data:settings,error}=await admin.from('popia_indemnity_settings').select('popia_text,indemnity_text,popia_audio_url,indemnity_audio_url').limit(1).single();
    if(error || !settings?.popia_text?.trim() || !settings?.indemnity_text?.trim())return reply({error:'Consent documents are unavailable. Please contact the person who sent you this link.'});
@@ -98,7 +101,7 @@ Deno.serve(async req => {
   await admin.storage.from(CONSENT_BUCKET).remove([identity.path,selfie.path,signature.path]);
   return reply({success:true,reference:session.id});
  } catch(error) {
-  if(claimedId) {
+  if(claimedId && admin) {
    const {data:record}=await admin.from('online_candidate_consents').select('id').eq('id',claimedId).maybeSingle();
    await admin.from('online_consent_sessions').update({state:record?'submitted':'ready'}).eq('id',claimedId);
    if(record)return reply({success:true,reference:record.id});
