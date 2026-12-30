@@ -28,6 +28,8 @@
 - [x] Stage 3: Build the universal four-phase candidate consent page and share link.
 - [x] Stage 3: Secure private uploads, server-validated acceptance, signed PDF and evidence storage.
 - [x] Stage 3: Verify validation, public isolation, signing and page behaviour.
-- [ ] Stage 4 (not part of Stage 3): Online Consents waiting tab and exact/near-match linking.
+- [ ] Stage 4: Master Online Consents waiting tab, evidence retrieval and near-match review.
+- [ ] Stage 4: Exact matching at intake and operational candidate creation; preserve linked indemnity downloads.
+- [ ] Stage 4: Permanent evidence purge, audit history and end-to-end/security tests.
 
 - Stage 3 tested with a temporary test profile and mock identity files: real signing, PDF retrieval, denied location, public isolation, retry and full cleanup passed. Camera capture and physical-device audio playback were not exercised.

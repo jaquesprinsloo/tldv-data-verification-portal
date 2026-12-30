@@ -3,6 +3,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.74.0';
 import { InputSchema } from './schema.ts';
 import { CONSENT_BUCKET, CONSENT_ACCEPTANCES, detectConsentFile } from '../_shared/onlineConsentRules.ts';
 import { makeConsentPdf } from './pdf.ts';
+import { purgeOnlineConsent } from '../_shared/purge-online-consent.ts';
 const hash = async (value: string | Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', typeof value === 'string' ? new TextEncoder().encode(value) : value))).map(n=>n.toString(16).padStart(2,'0')).join('');
 const reply = (body:unknown) => new Response(JSON.stringify(body),{status:200,headers:{...corsHeaders,'Content-Type':'application/json','Cache-Control':'no-store'}});
 Deno.serve(async req => {
@@ -24,13 +25,7 @@ Deno.serve(async req => {
    const {data:role,error:roleError}=await caller.rpc('is_master_admin',{_user_id:auth.user.id});
    if(roleError || role!==true)return reply({error:'Only a Master Admin can remove signed consents.'});
    admin=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-   const {data:record,error:recordError}=await admin.from('online_candidate_consents').select('id').eq('id',input.reference).maybeSingle();if(recordError)throw recordError;
-   for(const folder of [`incoming/${input.reference}`,`signed/${input.reference}`]) {
-    const {data:files,error:listError}=await admin.storage.from(CONSENT_BUCKET).list(folder,{limit:100});if(listError)throw listError;
-    if(files?.length){const {error:removeError}=await admin.storage.from(CONSENT_BUCKET).remove(files.map(f=>`${folder}/${f.name}`));if(removeError)throw removeError;}
-   }
-   if(record){const {error}=await admin.from('online_candidate_consents').delete().eq('id',input.reference);if(error)throw error;}
-   const {error}=await admin.from('online_consent_sessions').delete().eq('id',input.reference);if(error)throw error;
+   await purgeOnlineConsent(admin,input.reference,authorization);
    return reply({success:true});
   }
   admin=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -50,6 +45,7 @@ Deno.serve(async req => {
      if(listError){clean=false;break;}
      if(files?.length){const {error}=await admin.storage.from(CONSENT_BUCKET).remove(files.map(f=>`${folder}/${f.name}`));if(error){clean=false;break;}}
     }
+    if(clean && !record){const {error:copyError}=await admin.storage.from('manual-risk-indemnities').remove([`online-consents/${old.id}/consent.pdf`]);if(copyError)clean=false;}
     if(clean)await admin.from('online_consent_sessions').delete().eq('id',old.id);
    }
    const token=crypto.randomUUID().replaceAll('-','');
@@ -94,6 +90,8 @@ Deno.serve(async req => {
   const paths={identity_path:`${root}/identity.${extension(identity.type)}`,selfie_path:`${root}/selfie.${extension(selfie.type)}`,signature_path:`${root}/signature.png`,consent_pdf_path:`${root}/consent.pdf`};
   const files=[[paths.identity_path,identity.bytes,identity.type],[paths.selfie_path,selfie.bytes,selfie.type],[paths.signature_path,signature.bytes,signature.type],[paths.consent_pdf_path,pdf,'application/pdf']] as const;
   for(const [path,bytes,type] of files){const {error}=await admin.storage.from(CONSENT_BUCKET).upload(path,bytes,{contentType:type,upsert:true});if(error)throw error;}
+  // Waiting PDF copies are restricted from client reads until a real check links them.
+  const {error:copyError}=await admin.storage.from('manual-risk-indemnities').upload(`online-consents/${session.id}/consent.pdf`,pdf,{contentType:'application/pdf',upsert:true});if(copyError)throw copyError;
   const {error:insertError}=await admin.from('online_candidate_consents').insert({id:session.id,session_id:session.id,...details,previously_convicted:details.previously_convicted==='yes',terms_snapshot:{popia_text:session.terms.popia_text,indemnity_text:session.terms.indemnity_text},terms_hash:session.terms.hash,...paths,evidence:{...evidence,pdf_sha256:await hash(pdf)},signed_at:signedAt});if(insertError)throw insertError;
   const {error:finalError}=await admin.from('online_consent_sessions').update({state:'submitted'}).eq('id',session.id);if(finalError)throw finalError;
   claimedId=null;

@@ -2337,6 +2337,11 @@ export type Database = {
           id: string
           id_number: string
           identity_path: string
+          link_method: string | null
+          linked_at: string | null
+          linked_by: string | null
+          linked_candidate_id: string | null
+          linked_intake_candidate_id: string | null
           physical_address: string
           previously_convicted: boolean
           requester_name: string
@@ -2363,6 +2368,11 @@ export type Database = {
           id: string
           id_number: string
           identity_path: string
+          link_method?: string | null
+          linked_at?: string | null
+          linked_by?: string | null
+          linked_candidate_id?: string | null
+          linked_intake_candidate_id?: string | null
           physical_address: string
           previously_convicted: boolean
           requester_name: string
@@ -2388,6 +2398,11 @@ export type Database = {
           id?: string
           id_number?: string
           identity_path?: string
+          link_method?: string | null
+          linked_at?: string | null
+          linked_by?: string | null
+          linked_candidate_id?: string | null
+          linked_intake_candidate_id?: string | null
           physical_address?: string
           previously_convicted?: boolean
           requester_name?: string
@@ -2402,7 +2417,78 @@ export type Database = {
           terms_hash?: string
           terms_snapshot?: NonNullable<Json>
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "online_candidate_consents_linked_by_fkey"
+            columns: ["linked_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "online_candidate_consents_linked_candidate_id_fkey"
+            columns: ["linked_candidate_id"]
+            isOneToOne: false
+            referencedRelation: "manual_risk_candidates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "online_candidate_consents_linked_intake_candidate_id_fkey"
+            columns: ["linked_intake_candidate_id"]
+            isOneToOne: false
+            referencedRelation: "manual_risk_intake_candidates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      online_consent_reviews: {
+        Row: {
+          action: string
+          consent_id: string
+          created_at: string
+          id: string
+          reason: string
+          reviewed_by: string | null
+          target_id: string
+          target_kind: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          consent_id: string
+          created_at?: string
+          id?: string
+          reason?: string
+          reviewed_by?: string | null
+          target_id: string
+          target_kind: string
+        }
+        Update: {
+          action?: string
+          consent_id?: string
+          created_at?: string
+          id?: string
+          reason?: string
+          reviewed_by?: string | null
+          target_id?: string
+          target_kind?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "online_consent_reviews_consent_id_fkey"
+            columns: ["consent_id"]
+            isOneToOne: false
+            referencedRelation: "online_candidate_consents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "online_consent_reviews_reviewed_by_fkey"
+            columns: ["reviewed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       online_consent_sessions: {
         Row: {
@@ -3573,6 +3659,16 @@ export type Database = {
         }
         Returns: boolean
       }
+      attach_online_consent: {
+        Args: {
+          _consent_id: string
+          _kind: string
+          _method: string
+          _reason?: string
+          _target: string
+        }
+        Returns: undefined
+      }
       check_user_access: {
         Args: { _permission_key: string; _user_id: string }
         Returns: boolean
@@ -3585,6 +3681,22 @@ export type Database = {
         Args: { _user_id: string }
         Returns: boolean
       }
+      consent_edit_distance: {
+        Args: { _a: string; _b: string }
+        Returns: number
+      }
+      consent_match_kind: {
+        Args: {
+          _first1: string
+          _first2: string
+          _id1: string
+          _id2: string
+          _last1: string
+          _last2: string
+        }
+        Returns: string
+      }
+      consent_normalize: { Args: { _value: string }; Returns: string }
       constant_time_compare: {
         Args: { a: string; b: string }
         Returns: boolean
@@ -3657,12 +3769,39 @@ export type Database = {
         Args: { _token: string }
         Returns: boolean
       }
+      online_consent_targets: {
+        Args: { _consent_id: string }
+        Returns: {
+          first_name: string
+          id_number: string
+          match_kind: string
+          order_number: string
+          parent_id: string
+          surname: string
+          target_id: string
+          target_kind: string
+        }[]
+      }
+      refresh_online_consent_matches: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       remove_user_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
           _user_id: string
         }
         Returns: boolean
+      }
+      review_online_consent: {
+        Args: {
+          _action: string
+          _consent_id: string
+          _reason: string
+          _target_id: string
+          _target_kind: string
+        }
+        Returns: undefined
       }
       start_online_consent_session: {
         Args: { _ip_hash: string; _terms: Json; _token_hash: string }
