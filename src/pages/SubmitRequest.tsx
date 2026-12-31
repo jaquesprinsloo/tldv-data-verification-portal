@@ -65,6 +65,7 @@ export default function SubmitRequest() {
   const [mode, setMode] = useState<"single" | "batch" | null>(null);
   const [batchRows, setBatchRows] = useState<CandidateRow[]>([]);
   const [consent, setConsent] = useState(false);
+  const [useOnlineConsent, setUseOnlineConsent] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [fileWarnings, setFileWarnings] = useState<{ name: string; reason: string }[]>([]);
   const [candidateSheet, setCandidateSheet] = useState<{ file: File; candidates: IntakeCandidate[] } | null>(null);
@@ -210,7 +211,7 @@ export default function SubmitRequest() {
   const submitRequest = async () => {
     if (!storeChosen) { toast.error("Select the store first"); return; }
     if (!consent) { toast.error("Please confirm you have the required consent before submitting"); return; }
-    if (!files.length) { toast.error("Upload at least one document (for example the signed indemnity)"); return; }
+    if (!files.length && !(canAddAccount && useOnlineConsent)) { toast.error("Upload a signed indemnity or select the completed online consent option"); return; }
     const candidates = batchRows.filter((c) => c.id_number.trim() || c.first_name.trim() || c.surname.trim());
     if (!candidates.length) { toast.error("Add at least one candidate"); return; }
     for (const c of candidates) {
@@ -265,6 +266,7 @@ export default function SubmitRequest() {
             date_of_birth: c.date_of_birth ?? null,
           })),
           indemnity_paths: paths,
+          use_online_consent: canAddAccount && useOnlineConsent,
           candidate_sheet: sheetMeta,
           notes: "",
         },
@@ -284,7 +286,7 @@ export default function SubmitRequest() {
   const resetForAnother = () => {
     setMode(null);
     setBatchRows([]);
-    setConsent(false);
+    setConsent(false); setUseOnlineConsent(false);
     setFiles([]); setFileWarnings([]); setCandidateSheet(null);
     setResult(null);
     setLookupDone(false);
@@ -608,6 +610,10 @@ export default function SubmitRequest() {
                         Attach the signed indemnity (and any other consent documents). PDF, photo (JPG, PNG, HEIC, WEBP) or Word files, {INTAKE_FILE_LIMITS_LABEL}.
                       </p>
                     </div>
+                    {canAddAccount && <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+                      <Checkbox checked={useOnlineConsent} onCheckedChange={v=>setUseOnlineConsent(v===true)} aria-label="Use completed online candidate consents" />
+                      <span>The candidate(s) have completed the online consent.<span className="block text-muted-foreground mt-1">You may submit without re-uploading their indemnity. Exact ID, first name and surname matches link automatically; differences wait for Master Admin review. Any candidate without an online consent still needs an uploaded signed indemnity.</span></span>
+                    </label>}
                     <label className="block">
                       <input type="file" multiple accept={INTAKE_FILE_ACCEPT} className="hidden"
                         onChange={(e) => { onFilesChosen(e.target.files); e.currentTarget.value = ""; }} />

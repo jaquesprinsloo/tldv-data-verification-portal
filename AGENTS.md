@@ -16,3 +16,4 @@
 - Shareable intake links use the selected account's ID; the plain submission URL stays sign-in gated for store browsing so sharing does not expose the public store directory.
 
 - Universal candidate consent uses service-only, short-lived secret sessions and a private bucket; signed evidence is copied away from mutable staging uploads and includes server UTC and exact consent text/hash. It must not create operational checks or expose candidate records publicly.
+- Universal consents match server-side only on normalized ID, first name and surname; near/ambiguous matches require master review. Signed PDFs use server-managed normal-indemnity copies hidden until linked; identity/selfie evidence remains master-only. Files-first purge must finish before linked checks can be deleted, and stale attachment saves must preserve signed links.

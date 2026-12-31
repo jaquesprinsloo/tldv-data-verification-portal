@@ -39,6 +39,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { RecipientPicker, ClientAddressBookDialog, type MrRecipient } from "@/components/manual-risk/AddressBook";
 import { AddressBookTab } from "@/components/manual-risk/AddressBookTab";
 import IntakeTab from "@/components/manual-risk/IntakeTab";
+import OnlineConsentsTab from "@/components/manual-risk/OnlineConsentsTab";
+import { onlineConsentAction, purgeSubmissionConsents } from "@/lib/onlineConsentActions";
 import { AddAccountDialog } from "@/components/manual-risk/AddAccountDialog";
 import { includeInvoicedAccountChecks } from "../../supabase/functions/intake-public/accountRules";
 import { readPendingPtvsCandidates } from "@/lib/ptvsPendingCandidates";
@@ -139,6 +141,7 @@ export type IndemnityFile = {
   uploaded_by_name?: string | null;
   size?: number;
   content_type?: string;
+  online_consent_id?: string;
   onedrive_web_url?: string | null;
   onedrive_item_id?: string | null;
   // Copy in the client-shared OneDrive folder (PreAppliCheck/ClientShared/...)
@@ -881,6 +884,7 @@ export default function ManualRiskAssessments() {
             <TabsTrigger value="intake">
               <Inbox className="h-4 w-4 mr-2" />External Requests
             </TabsTrigger>
+            {isMasterAdmin && <TabsTrigger value="online-consents"><FileText className="h-4 w-4 mr-2" />Online Consents</TabsTrigger>}
             <TabsTrigger value="accounts"><Users className="h-4 w-4 mr-2" />Accounts</TabsTrigger>
             <TabsTrigger value="invoiced"><FileText className="h-4 w-4 mr-2" />Invoiced</TabsTrigger>
             <TabsTrigger value="clients"><Users className="h-4 w-4 mr-2" />Clients</TabsTrigger>
@@ -912,6 +916,8 @@ export default function ManualRiskAssessments() {
             <ClientFolderSyncCard submissions={liveSubmissions} clients={clients} userName={userName} />
             <MrDashboardTab submissions={submissions} clients={clients} />
           </TabsContent>
+
+          {isMasterAdmin && <TabsContent value="online-consents" className="mt-4"><OnlineConsentsTab /></TabsContent>}
 
           <TabsContent value="intake" className="mt-4">
             <IntakeTab clients={clients} userId={userId} />
@@ -1012,6 +1018,7 @@ export default function ManualRiskAssessments() {
                             onClick={async (e) => {
                               e.stopPropagation();
                               if (!confirm(`Delete submission ${s.order_number}? This permanently removes all candidates and results.`)) return;
+                              try { await purgeSubmissionConsents([s.id]); } catch (err) { toast.error((err as Error).message); return; }
                               // Purge OneDrive copies (internal + client-shared)
                               await purgeSubmissionOneDrive(s as any);
                               // Also purge storage buckets
@@ -2717,6 +2724,10 @@ function IndemnitySection({
   const handleDelete = async (f: IndemnityFile) => {
     if (!confirm(`Delete indemnity "${f.name}"? This removes it from storage and OneDrive.`)) return;
     try {
+      if (f.online_consent_id) {
+        await onlineConsentAction({ action: "purge", reference: f.online_consent_id });
+        toast.success("Online consent and signed evidence deleted"); onChanged(); return;
+      }
       await supabase.storage.from("manual-risk-indemnities").remove([f.path]);
       await deleteFromOneDrive(f.onedrive_item_id);
       await deleteFromOneDrive(f.shared_onedrive_item_id);
@@ -4490,6 +4501,7 @@ function ClientAccountDialog({
   const deleteSubmission = async (submissionId: string, orderNumber: string) => {
     if (!confirm(`Delete submission ${orderNumber}? This removes the submission and all its candidates permanently.`)) return;
     try {
+      await purgeSubmissionConsents([submissionId]);
       const sub = ownSubs.find((s) => s.id === submissionId);
       if (sub?.invoice_file_path) {
         await supabase.storage.from("invoices").remove([sub.invoice_file_path]);
@@ -4523,6 +4535,7 @@ function ClientAccountDialog({
         .filter((s) => selectedSubmissionIds.includes(s.id) && s.invoice_file_path)
         .map((s) => s.invoice_file_path!) as string[];
       if (paths.length) await supabase.storage.from("invoices").remove(paths);
+      await purgeSubmissionConsents(selectedSubmissionIds);
       const targetSubs = ownSubs.filter((s) => selectedSubmissionIds.includes(s.id));
       const indPaths: string[] = [];
       const supPaths: string[] = [];

@@ -109,7 +109,8 @@ const SubmitSchema = z.object({
     save_to_address_book: z.boolean().optional().default(false),
   }),
   candidates: z.array(CandidateSchema).min(1).max(200),
-  indemnity_paths: z.array(z.string().regex(/^intake\/[\w.\-\/]+$/, 'Invalid document path')).min(1).max(20),
+  indemnity_paths: z.array(z.string().regex(/^intake\/[\w.\-\/]+$/, 'Invalid document path')).max(20),
+  use_online_consent: z.boolean().optional().default(false),
   candidate_sheet: z.object({
     name: z.string().trim().min(1).max(200).regex(/\.xlsx?$/i, 'Excel file required'),
     path: z.string().regex(/^intake\/[\w.\-\/]+\.xlsx?$/i, 'Invalid Excel path'),
@@ -272,6 +273,9 @@ Deno.serve(async (req) => {
       });
     }
     const input = parsed.data;
+    if (!input.indemnity_paths.length && !(input.use_online_consent && await isPortalUser(req))) {
+      return new Response(JSON.stringify({ error: 'Upload a signed indemnity. Only signed-in portal users may select completed online consents.' }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
 
     const { data: client } = await supabaseAdmin
       .from('manual_risk_clients')

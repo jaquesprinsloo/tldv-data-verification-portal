@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/table";
 import { ChevronDown, ChevronRight, Download, FileSpreadsheet, Inbox, Loader2, PlayCircle, RefreshCw, Trash2 } from "lucide-react";
 import JSZip from "jszip";
-import { blobToBase64Client } from "./intakeClientUtils";
+import { onlineConsentAction } from "@/lib/onlineConsentActions";
 import {
   buildCsiRows, buildOrderNumberBase, fillTemplateSheetXml,
 } from "./intakeLogic";
@@ -117,14 +117,12 @@ export default function IntakeTab({ clients, userId }: { clients: any[]; userId:
       const f = updated[i];
       if (f.source === "candidate_sheet") continue;
       try {
-        const { data: blobData, error: dlErr } = await sb.storage.from(INDEMNITY_BUCKET).download(f.path);
-        if (dlErr) throw dlErr;
-        const base64 = await blobToBase64Client(blobData);
+
         for (const shared of [false, true]) {
           if (shared ? updated[i].shared_onedrive_web_url : updated[i].onedrive_web_url) continue;
           const { data, error } = await supabase.functions.invoke("upload-manual-risk-to-onedrive", {
             body: {
-              fileName: f.name, fileBase64: base64,
+              fileName: f.name, storageBucket: INDEMNITY_BUCKET, storagePath: f.path,
               contentType: f.content_type || "application/pdf",
               clientName: clientNameValue, orderNumber, kind: "indemnity", shared,
             },
@@ -172,6 +170,9 @@ export default function IntakeTab({ clients, userId }: { clients: any[]; userId:
         .select("id").single();
       if (subErr) throw subErr;
 
+      // Set the transfer destination before inserting operational candidates.
+      const { error: destinationError } = await sb.from("manual_risk_intakes").update({ processed_submission_id: sub.id }).eq("id", row.id);
+      if (destinationError) throw destinationError;
       const { error: candErr } = await sb.from("manual_risk_candidates").insert(
         candidates.map((c, idx) => ({
           submission_id: sub.id,
@@ -185,10 +186,10 @@ export default function IntakeTab({ clients, userId }: { clients: any[]; userId:
       );
       if (candErr) throw candErr;
 
-      if (row.indemnity_files?.length) {
-        const allFiles = [...row.indemnity_files, ...(row.candidate_sheet?.path ? [{ ...row.candidate_sheet, source: "candidate_sheet" }] : [])];
-        await mirrorIndemnitiesToOneDrive(sub.id, row.order_number, allFiles, clientName(row.client_id));
-      }
+      // Matching triggers may have added signed consents; never overwrite them with a stale list.
+      const { data: fresh, error: freshError } = await sb.from("manual_risk_submissions").select("indemnity_files").eq("id", sub.id).single();
+      if (freshError) throw freshError;
+      if (fresh.indemnity_files?.length) await mirrorIndemnitiesToOneDrive(sub.id, row.order_number, fresh.indemnity_files, clientName(row.client_id));
 
       const { error: upErr } = await sb.from("manual_risk_intakes")
         .update({ status: "processed", processed_at: new Date().toISOString(), processed_submission_id: sub.id })
@@ -222,7 +223,8 @@ export default function IntakeTab({ clients, userId }: { clients: any[]; userId:
     if (!confirm(`Discard request ${row.order_number}? This permanently removes the request, its candidates and the uploaded documents.`)) return;
     setBusyId(row.id);
     try {
-      const paths = [...(row.indemnity_files ?? []).map((f) => f.path), row.candidate_sheet?.path].filter(Boolean);
+      await onlineConsentAction({ action: "purge_intake", reference: row.id });
+      const paths = [...(row.indemnity_files ?? []).filter(f => !f.online_consent_id).map((f) => f.path), row.candidate_sheet?.path].filter(Boolean);
       if (paths.length) {
         const { error: rmErr } = await sb.storage.from(INDEMNITY_BUCKET).remove(paths);
         if (rmErr) toast.warning(`Some documents could not be removed from storage: ${rmErr.message}`);
