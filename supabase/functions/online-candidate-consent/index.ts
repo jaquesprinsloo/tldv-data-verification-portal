@@ -84,7 +84,7 @@ Deno.serve(async req => {
   const signedAt=new Date().toISOString();
   const details={...input.details,requesting_person:input.details.requester_type==='company'?input.details.requesting_person:'',conviction_details:input.details.previously_convicted==='yes'?input.details.conviction_details:''};
   const evidence={signed_at_utc:signedAt,request_ip:req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||null,ip_source:'request proxy header; not independently verified',user_agent:req.headers.get('user-agent')||null,declared_device:input.device,location_source:'device supplied, not independent identity verification',affirmations:CONSENT_ACCEPTANCES,terms_sha256:session.terms.hash,identity_sha256:await hash(identity.bytes),selfie_sha256:await hash(selfie.bytes),signature_sha256:await hash(signature.bytes)};
-  const pdf=await makeConsentPdf(session.id,details,session.terms,evidence,signature.bytes);
+  const pdf=await makeConsentPdf(session.id,details,session.terms,evidence,signature.bytes,identity,selfie);
   const extension=(type:string)=>type==='application/pdf'?'pdf':type==='image/png'?'png':'jpg';
   const root=`signed/${session.id}`;
   const paths={identity_path:`${root}/identity.${extension(identity.type)}`,selfie_path:`${root}/selfie.${extension(selfie.type)}`,signature_path:`${root}/signature.png`,consent_pdf_path:`${root}/consent.pdf`};

@@ -39,3 +39,4 @@
 - [ ] Client-facing Pending tab layout was checked through its data only (master session); not viewed as a client-facing profile. The dashboard audio guide still narrates the removed shareable store link for about 8 seconds.
 
 - [x] Produce a fictional redesigned consent PDF sample for review; checked all four rendered pages and corrected footer overlap. Live signed PDFs and the portal remain unchanged.
+- [x] Apply the approved consent PDF format to new signed records, including the candidate photo and full ID copy. Four regression tests pass; all four standard pages and both ID appendix pages visually checked after correcting excess spacing; deployed online-candidate-consent. No real candidate signing was performed this turn.
