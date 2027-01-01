@@ -12,7 +12,7 @@ import { ChevronDown, ChevronRight, Download, FileSpreadsheet, Inbox, Loader2, P
 import JSZip from "jszip";
 import { onlineConsentAction } from "@/lib/onlineConsentActions";
 import {
-  buildCsiRows, buildOrderNumberBase, fillTemplateSheetXml,
+  buildCsiRows, buildOrderNumberBase, fillTemplateSheetXml, parseCandidateSheet, sheetMatchesCandidates,
 } from "./intakeLogic";
 
 const sb = supabase as any;
@@ -86,28 +86,47 @@ export default function IntakeTab({ clients, userId }: { clients: any[]; userId:
 
   const pendingCount = rows.length;
 
+  const saveBlob = (blob: Blob, name: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const downloadCsi = async (row: IntakeRow) => {
     try {
-      let blob: Blob;
-      let name: string;
+      const submitted = cands[row.id] ?? [];
+      let original: { blob: Blob; name: string } | null = null;
+      let originalIsCurrent = false;
       if (row.candidate_sheet?.path) {
         const { data, error } = await sb.storage.from(INDEMNITY_BUCKET).download(row.candidate_sheet.path);
         if (error || !data) throw error ?? new Error("Original Excel file not found");
-        blob = data;
-        name = row.candidate_sheet.name;
-      } else {
-        const response = await fetch("/templates/TLDV_Import_format.xlsx");
-        if (!response.ok) throw new Error("Could not load the Excel template");
-        const zip = await JSZip.loadAsync(await response.arrayBuffer());
-        const sheet = zip.file("xl/worksheets/sheet1.xml");
-        if (!sheet) throw new Error("Excel template worksheet not found");
-        zip.file("xl/worksheets/sheet1.xml", fillTemplateSheetXml(await sheet.async("string"), buildCsiRows(cands[row.id] ?? [])));
-        blob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-        name = `CSI ${row.order_number}.xlsx`;
+        original = { blob: data, name: row.candidate_sheet.name };
+        // The uploaded file is only returned as the working sheet when it still lists
+        // exactly the submitted candidates; an unreadable file counts as different.
+        try {
+          const XLSX = await import("xlsx");
+          const workbook = XLSX.read(await data.arrayBuffer(), { type: "array", cellDates: false });
+          const sheet = workbook.Sheets[workbook.SheetNames[0]];
+          const sheetRows = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1, defval: "", raw: true });
+          originalIsCurrent = sheetMatchesCandidates(parseCandidateSheet(sheetRows), submitted);
+        } catch { originalIsCurrent = false; }
       }
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a"); a.href = url; a.download = name; a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (original && originalIsCurrent) { saveBlob(original.blob, original.name); return; }
+      const response = await fetch("/templates/TLDV_Import_format.xlsx");
+      if (!response.ok) throw new Error("Could not load the Excel template");
+      const zip = await JSZip.loadAsync(await response.arrayBuffer());
+      const sheet = zip.file("xl/worksheets/sheet1.xml");
+      if (!sheet) throw new Error("Excel template worksheet not found");
+      zip.file("xl/worksheets/sheet1.xml", fillTemplateSheetXml(await sheet.async("string"), buildCsiRows(submitted)));
+      const blob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      saveBlob(blob, `CSI ${row.order_number}.xlsx`);
+      if (original) {
+        const kept = original;
+        toast.warning("The candidates were changed after the Excel list was uploaded. This download lists the candidates actually submitted.", {
+          duration: 20000,
+          action: { label: "Download original upload", onClick: () => saveBlob(kept.blob, `Original upload - ${kept.name}`) },
+        });
+      }
     } catch (e) { toast.error(`Could not download Excel sheet: ${(e as Error).message}`); }
   };
 
