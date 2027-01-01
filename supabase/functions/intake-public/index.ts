@@ -3,6 +3,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { z } from 'npm:zod@3';
 import { LOGO_BASE64 } from './logo.ts';
 import { isSubmissionAccount } from './accountRules.ts';
+import { allHaveOnlineConsents } from '../_shared/onlineConsentMatching.ts';
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY');
 const ADMIN_CC = 'admin@tldv.co.za';
@@ -277,6 +278,11 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: 'Upload a signed indemnity. Only signed-in portal users may select completed online consents.' }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
+    if (!input.indemnity_paths.length) {
+      const online=[]; let cursor:string|null=null;
+      while(true){let query=supabaseAdmin.from('online_candidate_consents').select('id,id_number,first_name,surname').in('status',['waiting','linked']).order('id').limit(200);if(cursor)query=query.gt('id',cursor);const {data,error}=await query;if(error)throw error;if(!data?.length)break;online.push(...data);cursor=data[data.length-1].id;}
+      if(!allHaveOnlineConsents(input.candidates,online))return new Response(JSON.stringify({error:'Not all candidates have a matching online consent. Attach the missing signed indemnities or ask the candidates to complete the online consent first.'}),{status:200,headers:{...corsHeaders,'Content-Type':'application/json'}});
+    }
     const { data: client } = await supabaseAdmin
       .from('manual_risk_clients')
       .select('id, client_name')

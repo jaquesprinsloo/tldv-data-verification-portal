@@ -38,7 +38,8 @@ Deno.serve(async req=>{
   }
   for(const id of new Set(ids))await purgeOnlineConsent(admin,id,authorization);
   return reply({success:true,removed:ids.length});
- }catch{
+ }catch(error){
+  console.error("Consent management failed", (error as {code?:string})?.code || "operation_failed");
   return reply({error:'The consent action could not be completed. Retry; a partial deletion is not marked successful.'});
  }
 });
