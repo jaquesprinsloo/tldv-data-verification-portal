@@ -37,3 +37,5 @@
 - Stage 3 tested with a temporary test profile and mock identity files: real signing, PDF retrieval, denied location, public isolation, retry and full cleanup passed. Camera capture and physical-device audio playback were not exercised.
 - [x] Portal-only submissions, upfront consent choice, Requested/In progress statuses with consent wording, External Requests and Online Consents tab badges, and a separate alert email to admin@tldv.co.za. Verified in the portal with one real mock request (CC Fleurhof, digital consent, no upload) that was discarded afterwards; its two test emails remain in the admin@tldv.co.za inbox.
 - [ ] Client-facing Pending tab layout was checked through its data only (master session); not viewed as a client-facing profile. The dashboard audio guide still narrates the removed shareable store link for about 8 seconds.
+
+- [x] Produce a fictional redesigned consent PDF sample for review; checked all four rendered pages and corrected footer overlap. Live signed PDFs and the portal remain unchanged.
