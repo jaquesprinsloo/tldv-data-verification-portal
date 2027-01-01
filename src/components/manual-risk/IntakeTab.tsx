@@ -9,10 +9,10 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { ChevronDown, ChevronRight, Download, FileSpreadsheet, Inbox, Loader2, PlayCircle, RefreshCw, Trash2 } from "lucide-react";
-import JSZip from "jszip";
+import { buildCandidateWorkbook } from "@/lib/candidateWorkbook";
 import { onlineConsentAction } from "@/lib/onlineConsentActions";
 import {
-  buildCsiRows, buildOrderNumberBase, fillTemplateSheetXml, parseCandidateSheet, sheetMatchesCandidates,
+  buildCsiRows, buildOrderNumberBase, parseCandidateSheet, sheetMatchesCandidates,
 } from "./intakeLogic";
 
 const sb = supabase as any;
@@ -112,13 +112,7 @@ export default function IntakeTab({ clients, userId }: { clients: any[]; userId:
         } catch { originalIsCurrent = false; }
       }
       if (original && originalIsCurrent) { saveBlob(original.blob, original.name); return; }
-      const response = await fetch("/templates/TLDV_Import_format.xlsx");
-      if (!response.ok) throw new Error("Could not load the Excel template");
-      const zip = await JSZip.loadAsync(await response.arrayBuffer());
-      const sheet = zip.file("xl/worksheets/sheet1.xml");
-      if (!sheet) throw new Error("Excel template worksheet not found");
-      zip.file("xl/worksheets/sheet1.xml", fillTemplateSheetXml(await sheet.async("string"), buildCsiRows(submitted)));
-      const blob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const blob = await buildCandidateWorkbook(buildCsiRows(submitted));
       saveBlob(blob, `CSI ${row.order_number}.xlsx`);
       if (original) {
         const kept = original;

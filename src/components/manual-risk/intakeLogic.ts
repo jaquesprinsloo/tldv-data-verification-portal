@@ -131,8 +131,16 @@ function sheetDate(cell: SheetCell): string | null {
  * 13-digit SA ID number when the sheet leaves them blank.
  */
 export function parseCandidateSheet(rows: SheetCell[][]): IntakeCandidate[] {
+  return parseCandidateSheetRows(rows).map((r) => r.candidate);
+}
+
+/**
+ * Same as parseCandidateSheet, and also keeps each candidate's full 18-column
+ * row as text so a list with people removed can be written back unchanged.
+ */
+export function parseCandidateSheetRows(rows: SheetCell[][]): { candidate: IntakeCandidate; cells: string[] }[] {
   const headerIdx = rows.slice(0, 10).findIndex((r) => /id\s*number/i.test(cellText(r?.[0])));
-  const out: IntakeCandidate[] = [];
+  const out: { candidate: IntakeCandidate; cells: string[] }[] = [];
   for (const cells of rows.slice(headerIdx + 1)) {
     if (!cells) continue;
     const idNumber = sheetIdNumber(cells[0]);
@@ -141,14 +149,50 @@ export function parseCandidateSheet(rows: SheetCell[][]): IntakeCandidate[] {
     if (!idNumber || !surname || !firstName) continue;
     const parsedId = parseSaId(idNumber);
     out.push({
-      id_number: idNumber,
-      surname,
-      first_name: firstName,
-      gender: normalizeGender(cellText(cells[3])) ?? parsedId?.gender ?? null,
-      date_of_birth: sheetDate(cells[4]) ?? parsedId?.date_of_birth ?? null,
+      candidate: {
+        id_number: idNumber,
+        surname,
+        first_name: firstName,
+        gender: normalizeGender(cellText(cells[3])) ?? parsedId?.gender ?? null,
+        date_of_birth: sheetDate(cells[4]) ?? parsedId?.date_of_birth ?? null,
+      },
+      cells: CSI_HEADERS.map((_, i) => {
+        if (i === 0) return idNumber;
+        if (i === 4) return sheetDate(cells[4]) ?? cellText(cells[4]);
+        return cellText(cells[i]);
+      }),
     });
   }
   return out;
+}
+
+/* ── People already on record ─────────────────────────────────────────── */
+
+export type ExistingCheck = { id_number: string; order_number: string; submitted_at: string | null; pending: boolean };
+
+/** Key used to compare ID numbers between the form and the records. */
+export const idKey = (value?: string | null) => (value ?? "").replace(/\s+/g, "").toUpperCase();
+
+/** "2 weeks ago" / "2 years ago" — how long since the earlier submission was done. */
+export function describeCheckAge(submittedAt: string, now = new Date()): string {
+  const days = Math.floor((now.getTime() - new Date(submittedAt).getTime()) / 86400000);
+  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  if (days < 1) return "today";
+  if (days < 14) return plural(days, "day");
+  if (days < 61) return plural(Math.floor(days / 7), "week");
+  if (days < 730) return plural(Math.floor(days / 30.44), "month");
+  return plural(Math.floor(days / 365.25), "year");
+}
+
+/** "14 December 2026" in South African time. */
+export function formatCheckDate(submittedAt: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Johannesburg", day: "numeric", month: "long", year: "numeric" }).format(new Date(submittedAt));
+}
+
+/** People on the form who are already on record and still need a decision. */
+export function undecidedExistingChecks(candidates: IntakeCandidate[], checks: Record<string, ExistingCheck>, confirmed: string[]): IntakeCandidate[] {
+  const done = new Set(confirmed.map(idKey));
+  return candidates.filter((c) => !!checks[idKey(c.id_number)] && !done.has(idKey(c.id_number)));
 }
 
 const sameText = (a?: string | null, b?: string | null) =>

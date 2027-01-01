@@ -8,7 +8,7 @@ export async function purgeOnlineConsent(admin: any, reference: string, authoriz
  if(o?.linked_intake_candidate_id){const {data:c,error:e}=await admin.from('manual_risk_intake_candidates').select('intake_id').eq('id',o.linked_intake_candidate_id).maybeSingle();if(e)throw e;if(c)parents.push({table:'manual_risk_intakes',id:c.intake_id});}
  if(o){const {error:stateError}=await admin.from('online_candidate_consents').update({status:'deleting'}).eq('id',reference);if(stateError)throw stateError;}
  // A processed intake can retain the original attachment metadata even after transfer.
- const {data:intakes,error:ie}=await admin.from('manual_risk_intakes').select('id').contains('indemnity_files',[{online_consent_id:reference}]);if(ie)throw ie;
+ const {data:intakes,error:ie}=await admin.from('manual_risk_intakes').select('id').contains('indemnity_files',JSON.stringify([{online_consent_id:reference}]));if(ie)throw ie;
  for(const i of intakes||[])if(!parents.some(p=>p.table==='manual_risk_intakes'&&p.id===i.id))parents.push({table:'manual_risk_intakes',id:i.id});
  for(const p of parents){
   const {data:r,error:e}=await admin.from(p.table).select('indemnity_files').eq('id',p.id).single();if(e)throw e;

@@ -4,6 +4,7 @@ import { z } from 'npm:zod@3';
 import { LOGO_BASE64 } from './logo.ts';
 import { isSubmissionAccount } from './accountRules.ts';
 import { allHaveOnlineConsents } from '../_shared/onlineConsentMatching.ts';
+import { latestChecksById, normalizeIdNumber, submittedAtFor, unconfirmedExisting, type ExistingCheck, type ExistingCheckRow } from './existingChecks.ts';
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY');
 const ADMIN_CC = 'admin@tldv.co.za';
@@ -112,6 +113,7 @@ const SubmitSchema = z.object({
   candidates: z.array(CandidateSchema).min(1).max(200),
   indemnity_paths: z.array(z.string().regex(/^intake\/[\w.\-\/]+$/, 'Invalid document path')).max(20),
   use_online_consent: z.boolean().optional().default(false),
+  resubmission_confirmed_ids: z.array(z.string().trim().min(5).max(30)).max(200).optional().default([]),
   candidate_sheet: z.object({
     name: z.string().trim().min(1).max(200).regex(/\.xlsx?$/i, 'Excel file required'),
     path: z.string().regex(/^intake\/[\w.\-\/]+\.xlsx?$/i, 'Invalid Excel path'),
@@ -122,6 +124,11 @@ const SubmitSchema = z.object({
 const LookupSchema = z.object({
   action: z.literal('contact_lookup'),
   email: z.string().trim().email().max(255),
+});
+
+const ExistingChecksSchema = z.object({
+  action: z.literal('existing_checks'),
+  id_numbers: z.array(z.string().trim().min(5).max(30).regex(/^[A-Za-z0-9]+$/)).min(1).max(200),
 });
 
 const DirectorySchema = z.object({
@@ -158,6 +165,50 @@ const supabaseAdmin = createClient(
   Deno.env.get('SUPABASE_URL')!,
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
 );
+
+/** Reads every row of a filtered query in ID order; a short page ends the read. */
+async function readAll<T extends { id: string }>(build: () => any): Promise<T[]> {
+  const out: T[] = [];
+  let cursor: string | null = null;
+  while (true) {
+    let query = build().order('id').limit(500);
+    if (cursor) query = query.gt('id', cursor);
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    if (!data?.length) break;
+    out.push(...data);
+    cursor = data[data.length - 1].id;
+    if (data.length < 500) break;
+  }
+  return out;
+}
+
+/** The most recent earlier check or waiting request for each ID number. */
+async function findExistingChecks(idNumbers: string[]): Promise<ExistingCheck[]> {
+  const ids = [...new Set(idNumbers.flatMap((v) => [v.trim(), normalizeIdNumber(v)]).filter(Boolean))];
+  const rows: ExistingCheckRow[] = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    for (const column of ['id_number', 'passport_number']) {
+      const found = await readAll<any>(() => supabaseAdmin.from('manual_risk_candidates')
+        .select('id, id_number, passport_number, manual_risk_submissions!inner(order_number, created_at)')
+        .in(column, chunk));
+      for (const c of found) {
+        const sub = c.manual_risk_submissions;
+        rows.push({ id_number: c[column], order_number: sub.order_number, submitted_at: submittedAtFor(sub.order_number, sub.created_at) });
+      }
+    }
+    const waiting = await readAll<any>(() => supabaseAdmin.from('manual_risk_intake_candidates')
+      .select('id, id_number, manual_risk_intakes!inner(order_number, created_at, status, processed_submission_id)')
+      .in('id_number', chunk)
+      .eq('manual_risk_intakes.status', 'pending')
+      .is('manual_risk_intakes.processed_submission_id', null));
+    for (const c of waiting) {
+      rows.push({ id_number: c.id_number, order_number: c.manual_risk_intakes.order_number, submitted_at: c.manual_risk_intakes.created_at, pending: true });
+    }
+  }
+  return latestChecksById(rows);
+}
 
 async function listTakenOrderNumbers(baseDate: Date): Promise<Set<string>> {
   const month = MONTHS[baseDate.getMonth()];
@@ -266,6 +317,21 @@ Deno.serve(async (req) => {
       });
     }
 
+    // ── People on this request who already have a check on record ────────
+    if (raw.action === 'existing_checks') {
+      const parsed = ExistingChecksSchema.safeParse(raw);
+      if (!parsed.success) {
+        return new Response(JSON.stringify({ error: 'Invalid request' }), {
+          status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      // Only signed-in portal users may learn that a person is on record.
+      const checks = (await isPortalUser(req)) ? await findExistingChecks(parsed.data.id_numbers) : [];
+      return new Response(JSON.stringify({ checks }), {
+        status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     // ── Submit an intake request ─────────────────────────────────────────
     const parsed = SubmitSchema.safeParse(raw);
     if (!parsed.success) {
@@ -274,7 +340,8 @@ Deno.serve(async (req) => {
       });
     }
     const input = parsed.data;
-    if (!input.indemnity_paths.length && !(input.use_online_consent && await isPortalUser(req))) {
+    const portalUser = await isPortalUser(req);
+    if (!input.indemnity_paths.length && !(input.use_online_consent && portalUser)) {
       return new Response(JSON.stringify({ error: 'Upload a signed indemnity. Only signed-in portal users may select completed online consents.' }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
@@ -282,6 +349,20 @@ Deno.serve(async (req) => {
       const online=[]; let cursor:string|null=null;
       while(true){let query=supabaseAdmin.from('online_candidate_consents').select('id,id_number,first_name,surname').in('status',['waiting','linked']).order('id').limit(200);if(cursor)query=query.gt('id',cursor);const {data,error}=await query;if(error)throw error;if(!data?.length)break;online.push(...data);cursor=data[data.length-1].id;}
       if(!allHaveOnlineConsents(input.candidates,online))return new Response(JSON.stringify({error:'Not all candidates have a matching online consent. Attach the missing signed indemnities or ask the candidates to complete the online consent first.'}),{status:200,headers:{...corsHeaders,'Content-Type':'application/json'}});
+    }
+    // A person already on record needs the submitter's confirmation before being checked again.
+    let resubmissions: ExistingCheck[] = [];
+    if (portalUser) {
+      const submittedIds = input.candidates.map((c) => c.id_number);
+      const existing = await findExistingChecks(submittedIds);
+      const undecided = unconfirmedExisting(existing, submittedIds, input.resubmission_confirmed_ids);
+      if (undecided.length) {
+        return new Response(JSON.stringify({
+          error: 'Some candidates already have a risk assessment on record. Confirm the resubmission or remove them from this request.',
+          existing_checks: undecided,
+        }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+      resubmissions = existing;
     }
     const { data: client } = await supabaseAdmin
       .from('manual_risk_clients')
@@ -342,7 +423,10 @@ Deno.serve(async (req) => {
         consent_confirmed_at: now.toISOString(),
         indemnity_files: indemnityFiles,
         candidate_sheet: input.candidate_sheet ? { ...input.candidate_sheet, uploaded_at: now.toISOString() } : null,
-        notes: input.notes || null,
+        notes: [input.notes, ...resubmissions.map((r) => {
+          const person = input.candidates.find((c) => normalizeIdNumber(c.id_number) === r.id_number);
+          return `Resubmission confirmed by submitter: ${person?.first_name ?? ''} ${person?.surname ?? ''} (${r.id_number}) — previous reference ${r.order_number}${r.submitted_at ? `, submitted ${r.submitted_at.slice(0, 10)}` : ''}.`;
+        })].filter(Boolean).join('\n') || null,
         status: 'pending',
         source: 'public_form',
       })

@@ -30,9 +30,8 @@
 - [x] Stage 3: Verify validation, public isolation, signing and page behaviour.
 - [x] Stage 4: Master Online Consents tab and private evidence retrieval added; mock signing, waiting display and signed PDF download exercised as a temporary test profile.
 - [x] Stage 4: Server exact matching, near/ambiguous review, transfer to processed checks and stale-save preservation added.
-- [ ] Stage 4: Exercise exact linking, intake processing, near-match approval/rejection and client-only access after Lovable Cloud recovers.
-- [x] Stage 4: Retryable files-first purge and audit history added; 58 targeted tests passed, including deletion failure safety.
-- [ ] Stage 4: Finish deployed purge/security checks after Lovable Cloud recovers; remove mock consent e7418285-0c39-4867-bae1-9dd85ae268cb and its incoming/signed/normal-bucket copies through the purge action. Its first purge stopped safely with status deleting; no mock checks, submissions or test emails were created.
-- [ ] Stage 4: Deploy the final OneDrive online-consent access safeguard when Lovable Cloud is ready.
+- [x] Stage 4: Automatic exact linking, preservation of the link when uploaded consents are re-saved, and the portal's delete action verified with mock records after Lovable Cloud recovered; a jsonb filter bug that stopped every consent deletion was fixed. Mock consent e7418285 and all mock rows/files removed. OneDrive online-consent safeguard deployed.
+- [ ] Stage 4: Near-match approve/reject in the Online Consents dialog and a client-facing session's view of a linked consent were not exercised end to end in the browser.
+- [x] Submission updates: uploaded Excel rows locked; existing checks flagged with reference and date and refused by the server until resubmission is confirmed or the person removed; saved Excel list rewritten after removals; late digital consents link to released and archive orders. Verified in the portal with mocked submit/upload (no real request or email).
 
 - Stage 3 tested with a temporary test profile and mock identity files: real signing, PDF retrieval, denied location, public isolation, retry and full cleanup passed. Camera capture and physical-device audio playback were not exercised.

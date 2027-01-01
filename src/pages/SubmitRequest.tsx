@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -7,19 +8,21 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent } from "@/components/ui/card";
-import { CheckCircle2, ChevronLeft, ChevronRight, FileUp, Loader2, Play, Trash2, Users, Search, Plus, Volume2, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, FileUp, Loader2, Play, Trash2, Users, Search, Plus, Volume2, X } from "lucide-react";
 import { AddAccountDialog } from "@/components/manual-risk/AddAccountDialog";
 import { SubmissionAudioGuide } from "@/components/manual-risk/SubmissionAudioGuide";
 import type { SubmissionDemoAction, SubmissionGuideStep } from "@/components/manual-risk/submissionGuideSteps";
 import { isSubmissionAccount } from "../../supabase/functions/intake-public/accountRules";
 import preApplicheckLogo from "@/assets/preapplicheck-logo-mark.png";
-import { buildOrderNumberBase, parseSaId, parseCandidateSheet, sheetMatchesCandidates, CANDIDATE_TEMPLATE_URL, CANDIDATE_TEMPLATE_FILE_NAME, CANDIDATE_SHEET_ACCEPT, storeSlug, selectIntakeFiles, intakeFileContentType, INTAKE_MAX_FILES, INTAKE_FILE_LIMITS_LABEL, INTAKE_FILE_ACCEPT, type IntakeCandidate } from "@/components/manual-risk/intakeLogic";
+import { buildOrderNumberBase, parseSaId, parseCandidateSheetRows, idKey, describeCheckAge, formatCheckDate, undecidedExistingChecks, CANDIDATE_TEMPLATE_URL, CANDIDATE_TEMPLATE_FILE_NAME, CANDIDATE_SHEET_ACCEPT, storeSlug, selectIntakeFiles, intakeFileContentType, INTAKE_MAX_FILES, INTAKE_FILE_LIMITS_LABEL, INTAKE_FILE_ACCEPT, type IntakeCandidate, type ExistingCheck } from "@/components/manual-risk/intakeLogic";
+import { buildCandidateWorkbook, XLSX_MIME } from "@/lib/candidateWorkbook";
 
 const sb = supabase as any;
 const INDEMNITY_BUCKET = "manual-risk-indemnities";
 
 type Store = { id: string; client_name: string };
-type CandidateRow = IntakeCandidate & { key: string; genderExplicit: boolean };
+/** sheetCells holds the person's full row from an uploaded Excel list. */
+type CandidateRow = IntakeCandidate & { key: string; genderExplicit: boolean; sheetCells?: string[] };
 
 const emptyCandidate = (): CandidateRow => ({
   key: crypto.randomUUID(), id_number: "", surname: "", first_name: "",
@@ -69,6 +72,9 @@ export default function SubmitRequest() {
   const [files, setFiles] = useState<File[]>([]);
   const [fileWarnings, setFileWarnings] = useState<{ name: string; reason: string }[]>([]);
   const [candidateSheet, setCandidateSheet] = useState<{ file: File; candidates: IntakeCandidate[] } | null>(null);
+  // People on this request who already have a check on record, and the ones the submitter chose to check again.
+  const [serverChecks, setServerChecks] = useState<Record<string, ExistingCheck>>({});
+  const [resubmitConfirmed, setResubmitConfirmed] = useState<string[]>([]);
   const [sheetLoading, setSheetLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -131,6 +137,40 @@ export default function SubmitRequest() {
     return () => clearTimeout(timer);
   }, [submitter.email, lookupDone, submitter.first_name, submitter.surname]);
 
+  const lookupIds = useMemo(() => [...new Set(batchRows.map((r) => idKey(r.id_number)).filter((id) => /^[A-Z0-9]{6,30}$/.test(id)))].sort().join(","), [batchRows]);
+  const [settledIds, setSettledIds] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSettledIds(lookupIds), 500);
+    return () => clearTimeout(timer);
+  }, [lookupIds]);
+  const { data: lookedUpChecks } = useQuery({
+    queryKey: ["intake-existing-checks", settledIds],
+    enabled: !!settledIds && step === 4,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const { data, error } = await supabase.functions.invoke("intake-public", {
+        body: { action: "existing_checks", id_numbers: settledIds.split(",") },
+      });
+      if (error) throw error;
+      return (data?.checks ?? []) as ExistingCheck[];
+    },
+  });
+  const existingChecks = useMemo(() => {
+    const map: Record<string, ExistingCheck> = { ...serverChecks };
+    for (const c of lookedUpChecks ?? []) map[idKey(c.id_number)] = c;
+    return map;
+  }, [lookedUpChecks, serverChecks]);
+  const sheetLocked = !!candidateSheet;
+
+  const removeCandidate = (key: string) => {
+    const remaining = batchRows.filter((r) => r.key !== key);
+    if (remaining.length) { setBatchRows(remaining); return; }
+    // Nobody left: start over with a blank candidate and no Excel list.
+    setBatchRows([emptyCandidate()]);
+    setCandidateSheet(null);
+  };
+
   const updateCandidate = (key: string, patch: Partial<CandidateRow>) => {
     setBatchRows((rows) => rows.map((r) => {
       if (r.key !== key) return r;
@@ -171,12 +211,19 @@ export default function SubmitRequest() {
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false });
       const sheet = workbook.Sheets[workbook.SheetNames[0]];
       const rows = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1, defval: "", raw: true });
-      const parsed = parseCandidateSheet(rows);
+      const parsedRows = parseCandidateSheetRows(rows);
+      const parsed = parsedRows.map((r) => r.candidate);
       if (!parsed.length) throw new Error("No candidates found. Keep the headings on row 2 and enter candidates from row 3.");
       if (parsed.length > 200) throw new Error("A batch can contain up to 200 candidates.");
       const populatedRows = rows.slice(2).filter((r) => r.slice(0, 5).some((v) => String(v ?? "").trim()));
       if (populatedRows.length !== parsed.length) throw new Error("Some candidate rows are incomplete. Every candidate needs an ID number, surname and first name. Correct the file and upload it again.");
-      setBatchRows(parsed.map((c) => ({ ...c, key: crypto.randomUUID(), genderExplicit: !!c.gender })));
+      const loaded: CandidateRow[] = parsedRows.map((r) => ({ ...r.candidate, key: crypto.randomUUID(), genderExplicit: !!r.candidate.gender, sheetCells: r.cells }));
+      // Uploaded details cannot be changed on screen, so anything wrong must be fixed in the file.
+      loaded.forEach((c, i) => {
+        const problem = validateCandidate(c);
+        if (problem) throw new Error(`Row ${i + 3}: ${problem}. Correct the file and upload it again.`);
+      });
+      setBatchRows(loaded);
       setCandidateSheet({ file, candidates: parsed });
       toast.success(`${parsed.length} candidate(s) loaded from Excel`);
     } catch (e) { toast.error((e as Error).message || "Could not read the Excel file"); }
@@ -218,6 +265,11 @@ export default function SubmitRequest() {
       const err = validateCandidate(c);
       if (err) { toast.error(err); return; }
     }
+    const undecided = undecidedExistingChecks(candidates, existingChecks, resubmitConfirmed);
+    if (undecided.length) {
+      toast.error(`${undecided[0].first_name} ${undecided[0].surname} already has a risk assessment on record. Confirm the resubmission or remove this person.`);
+      return;
+    }
     setSubmitting(true);
     try {
       const paths: string[] = [];
@@ -235,13 +287,17 @@ export default function SubmitRequest() {
       }
       let sheetMeta: { name: string; path: string } | undefined;
       if (mode === "batch" && candidateSheet) {
-        const f = candidateSheet.file;
+        // When people were removed, the saved list is rewritten so it names only those submitted.
+        const removed = candidates.length !== candidateSheet.candidates.length;
+        const f: { name: string; body: Blob } = removed
+          ? { name: `${candidateSheet.file.name.replace(/\.xlsx?$/i, "")}.xlsx`, body: await buildCandidateWorkbook(candidates.map((c) => c.sheetCells ?? [])) }
+          : { name: candidateSheet.file.name, body: candidateSheet.file };
         const { data: up, error: upUrlErr } = await supabase.functions.invoke("intake-public", {
           body: { action: "upload_url", file_name: f.name, purpose: "candidate_sheet" },
         });
         if (upUrlErr || !up?.path || !up?.token) throw new Error("Could not prepare the Excel list upload");
-        const { error: upErr } = await sb.storage.from(INDEMNITY_BUCKET).uploadToSignedUrl(up.path, up.token, f, {
-          contentType: /\.xlsx$/i.test(f.name) ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "application/vnd.ms-excel",
+        const { error: upErr } = await sb.storage.from(INDEMNITY_BUCKET).uploadToSignedUrl(up.path, up.token, f.body, {
+          contentType: /\.xlsx$/i.test(f.name) ? XLSX_MIME : "application/vnd.ms-excel",
         });
         if (upErr) throw new Error(`Excel list could not be uploaded: ${upErr.message}`);
         sheetMeta = { name: f.name, path: up.path };
@@ -267,11 +323,15 @@ export default function SubmitRequest() {
           })),
           indemnity_paths: paths,
           use_online_consent: canAddAccount && useOnlineConsent,
+          resubmission_confirmed_ids: resubmitConfirmed,
           candidate_sheet: sheetMeta,
           notes: "",
         },
       });
       if (error) throw error;
+      if (data?.existing_checks?.length) {
+        setServerChecks((prev) => ({ ...prev, ...Object.fromEntries((data.existing_checks as ExistingCheck[]).map((c) => [idKey(c.id_number), c])) }));
+      }
       if (data?.error) throw new Error(data.error);
       setResult({ order_number: data.order_number });
       setStep(5);
@@ -288,6 +348,7 @@ export default function SubmitRequest() {
     setBatchRows([]);
     setConsent(false); setUseOnlineConsent(false);
     setFiles([]); setFileWarnings([]); setCandidateSheet(null);
+    setServerChecks({}); setResubmitConfirmed([]);
     setResult(null);
     setLookupDone(false);
     setStep(1);
@@ -295,6 +356,15 @@ export default function SubmitRequest() {
 
   const stepTitles = ["Submission", "Store", "Your details", "Candidates", "Done"];
   const chosenStore = useMemo(() => stores.find((s) => s.id === storeChosen), [stores, storeChosen]);
+
+  const flagProps = (row: CandidateRow) => {
+    const key = idKey(row.id_number);
+    return {
+      existing: existingChecks[key],
+      resubmit: resubmitConfirmed.some((id) => idKey(id) === key),
+      onResubmit: (confirm: boolean) => setResubmitConfirmed((ids) => [...ids.filter((id) => idKey(id) !== key), ...(confirm ? [key] : [])]),
+    };
+  };
 
   const isGuiding = guideOpen && !!guideStep;
   const activeTarget = isGuiding ? guideStep.target : null;
@@ -547,6 +617,8 @@ export default function SubmitRequest() {
                   if (!displaySingleRow) return;
                   updateCandidate(displaySingleRow.key, { gender: g, genderExplicit: true });
                 }}
+                {...(isGuiding ? {} : flagProps(displaySingleRow))}
+                onRemoveFlagged={() => setBatchRows([emptyCandidate()])}
               />
             )}
 
@@ -569,9 +641,15 @@ export default function SubmitRequest() {
                             {sheetLoading ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <FileUp className="h-4 w-4 mr-1" />} Upload Excel list
                           </Button>
                         </label>
-                        <Button type="button" variant="outline" size="sm" onClick={() => setBatchRows((r) => [...r, emptyCandidate()])}>
-                          + Add candidate
-                        </Button>
+                        {sheetLocked ? (
+                          <Button type="button" variant="outline" size="sm" onClick={() => { setCandidateSheet(null); setBatchRows([emptyCandidate()]); }}>
+                            <X className="h-4 w-4 mr-1" /> Remove Excel list
+                          </Button>
+                        ) : (
+                          <Button type="button" variant="outline" size="sm" onClick={() => setBatchRows((r) => [...r, emptyCandidate()])}>
+                            + Add candidate
+                          </Button>
+                        )}
                       </div>
                     </div>
                     <p className="text-sm text-muted-foreground">
@@ -580,9 +658,10 @@ export default function SubmitRequest() {
                     </p>
                     {candidateSheet && (
                       <p className="text-sm" data-testid="candidate-sheet-status">
-                        Loaded: <strong>{candidateSheet.file.name}</strong>. {sheetMatchesCandidates(candidateSheet.candidates, batchRows)
-                          ? "The original Excel file will be saved with this submission."
-                          : "Candidates have been changed on screen. The original Excel file will still be saved unchanged; update and re-upload it if you want the file to reflect those changes."}
+                        Loaded: <strong>{candidateSheet.file.name}</strong>. Details from the Excel list cannot be changed here — correct the file and upload it again.{" "}
+                        {batchRows.length === candidateSheet.candidates.length
+                          ? "The Excel file will be saved with this submission."
+                          : `${candidateSheet.candidates.length - batchRows.length} candidate(s) removed. The saved Excel list will name only the ${batchRows.length} remaining.`}
                       </p>
                     )}
                   </CardContent>
@@ -594,7 +673,10 @@ export default function SubmitRequest() {
                     row={row}
                     onChange={(patch) => updateCandidate(row.key, patch)}
                     onGenderPick={(g) => updateCandidate(row.key, { gender: g, genderExplicit: true })}
-                    onRemove={batchRows.length > 1 ? () => setBatchRows((r) => r.filter((x) => x.key !== row.key)) : undefined}
+                    locked={sheetLocked}
+                    {...flagProps(row)}
+                    onRemoveFlagged={() => removeCandidate(row.key)}
+                    onRemove={!sheetLocked && batchRows.length > 1 ? () => removeCandidate(row.key) : undefined}
                   />
                 ))}
               </>
@@ -730,10 +812,17 @@ export default function SubmitRequest() {
   );
 }
 
-function CandidateCard({ title, row, highlighted, onChange, onGenderPick, onRemove }: {
+function CandidateCard({ title, row, highlighted, locked, existing, resubmit, onResubmit, onRemoveFlagged, onChange, onGenderPick, onRemove }: {
   title: string;
   row: CandidateRow;
   highlighted?: boolean;
+  /** Details came from an uploaded Excel list and cannot be changed here. */
+  locked?: boolean;
+  /** An earlier check or waiting request for the same ID number. */
+  existing?: ExistingCheck;
+  resubmit?: boolean;
+  onResubmit?: (confirm: boolean) => void;
+  onRemoveFlagged?: () => void;
   onChange: (patch: Partial<CandidateRow>) => void;
   onGenderPick: (g: "M" | "F") => void;
   onRemove?: () => void;
@@ -744,17 +833,40 @@ function CandidateCard({ title, row, highlighted, onChange, onGenderPick, onRemo
     <Card data-guide-target="candidate-details" className={highlighted ? "guide-spotlight" : ""}>
       <CardContent className="pt-5 space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="font-semibold text-sm">{title}</h3>
+          <h3 className="font-semibold text-sm">{title}{locked && <span className="ml-2 font-normal text-xs text-muted-foreground">From Excel list — not editable</span>}</h3>
           {onRemove && (
             <button onClick={onRemove} className="min-w-[44px] min-h-[44px] flex items-center justify-center text-red-600" aria-label="Remove candidate">
               <Trash2 className="h-4 w-4" />
             </button>
           )}
         </div>
+        {existing && (
+          <div role="alert" data-testid="existing-check" className={`rounded-md border p-3 text-sm ${resubmit ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-amber-500 bg-amber-50 text-amber-900"}`}>
+            <p className="flex items-start gap-2 font-semibold">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+              {existing.pending ? "A request for this person is already waiting to be processed." : "A risk assessment is already on record for this person."}
+            </p>
+            <p className="mt-1 break-words">
+              Reference: <strong>{existing.order_number}</strong> · Submitted:{" "}
+              <strong>{existing.submitted_at ? `${formatCheckDate(existing.submitted_at)} (${describeCheckAge(existing.submitted_at)})` : "date not recorded"}</strong>
+            </p>
+            {resubmit ? (
+              <p className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="font-semibold">Resubmission confirmed — this person will be checked again.</span>
+                <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => onResubmit?.(false)}>Undo</Button>
+              </p>
+            ) : (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button type="button" size="sm" className="min-h-11" onClick={() => onResubmit?.(true)}>Confirm resubmission</Button>
+                <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={onRemoveFlagged}>Remove from this submission</Button>
+              </div>
+            )}
+          </div>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor={`c-id-${row.key}`}>ID number</Label>
-            <Input id={`c-id-${row.key}`} className="min-h-[44px] text-base" inputMode="numeric" value={row.id_number}
+            <Input id={`c-id-${row.key}`} className="min-h-[44px] text-base" inputMode="numeric" disabled={locked} value={row.id_number}
               onChange={(e) => onChange({ id_number: e.target.value.trim() })} />
             {parsedId && (
               <p className="text-xs text-muted-foreground">
@@ -764,19 +876,19 @@ function CandidateCard({ title, row, highlighted, onChange, onGenderPick, onRemo
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={`c-first-${row.key}`}>First name</Label>
-            <Input id={`c-first-${row.key}`} className="min-h-[44px] text-base" value={row.first_name}
+            <Input id={`c-first-${row.key}`} className="min-h-[44px] text-base" disabled={locked} value={row.first_name}
               onChange={(e) => onChange({ first_name: e.target.value })} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={`c-last-${row.key}`}>Surname</Label>
-            <Input id={`c-last-${row.key}`} className="min-h-[44px] text-base" value={row.surname}
+            <Input id={`c-last-${row.key}`} className="min-h-[44px] text-base" disabled={locked} value={row.surname}
               onChange={(e) => onChange({ surname: e.target.value })} />
           </div>
           <div className="space-y-1.5">
-            <Label>Gender {fromId && <span className="text-xs text-muted-foreground font-normal">(auto-filled — tap to change)</span>}</Label>
+            <Label>Gender {fromId && !locked && <span className="text-xs text-muted-foreground font-normal">(auto-filled — tap to change)</span>}</Label>
             <div className="flex gap-2">
               {(["M", "F"] as const).map((g) => (
-                <button key={g} type="button" onClick={() => onGenderPick(g)}
+                <button key={g} type="button" disabled={locked} onClick={() => onGenderPick(g)}
                   className={`min-h-[44px] flex-1 rounded-md border text-sm transition-colors ${row.gender === g ? "border-red-600 bg-red-50 font-semibold" : "hover:bg-muted/50"}`}>
                   {g === "M" ? "Male" : "Female"}
                 </button>
@@ -785,7 +897,7 @@ function CandidateCard({ title, row, highlighted, onChange, onGenderPick, onRemo
           </div>
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor={`c-dob-${row.key}`}>Date of birth</Label>
-            <Input id={`c-dob-${row.key}`} type="date" className="min-h-[44px] text-base" value={row.date_of_birth ?? ""}
+            <Input id={`c-dob-${row.key}`} type="date" className="min-h-[44px] text-base" disabled={locked} value={row.date_of_birth ?? ""}
               onChange={(e) => onChange({ date_of_birth: e.target.value || null })} />
           </div>
         </div>

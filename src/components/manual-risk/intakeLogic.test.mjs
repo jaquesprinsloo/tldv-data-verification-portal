@@ -150,3 +150,55 @@ test("the copied submission link identifies exactly the selected store", () => {
   expect(buildStoreSubmissionLink("https://portal.tldv.co.za", storeId))
     .toBe(`https://portal.tldv.co.za/submit-request?client=${storeId}`);
 });
+
+import { parseCandidateSheetRows, describeCheckAge, formatCheckDate, undecidedExistingChecks, idKey } from "./intakeLogic.ts";
+import { latestChecksById, unconfirmedExisting, submittedAtFor } from "../../../supabase/functions/intake-public/existingChecks.ts";
+
+describe("people already on record", () => {
+  const person = { id_number: "7501015001089", first_name: "Thabo", surname: "Mokoena" };
+  const other = { id_number: "9208150432081", first_name: "Nomsa", surname: "Dlamini" };
+  const check = { id_number: "7501015001089", order_number: "CC Watercrest 14 December 2026", submitted_at: "2026-12-14T08:00:00Z", pending: false };
+
+  test("shows how long ago the earlier submission was done", () => {
+    const now = new Date("2026-12-28T10:00:00Z");
+    expect(describeCheckAge("2026-12-14T08:00:00Z", now)).toBe("2 weeks ago");
+    expect(describeCheckAge("2024-12-20T08:00:00Z", now)).toBe("2 years ago");
+    expect(describeCheckAge("2026-12-28T07:00:00Z", now)).toBe("today");
+    expect(formatCheckDate("2026-12-14T08:00:00Z")).toBe("14 December 2026");
+  });
+  test("a person on record must be confirmed for resubmission or removed", () => {
+    const checks = { [idKey(check.id_number)]: check };
+    expect(undecidedExistingChecks([person, other], checks, [])).toEqual([person]);
+    expect(undecidedExistingChecks([person, other], checks, [" 7501015001089 "])).toEqual([]);
+    expect(undecidedExistingChecks([other], checks, [])).toEqual([]);
+  });
+  test("the server refuses a person on record until the resubmission is confirmed", () => {
+    expect(unconfirmedExisting([check], [person.id_number, other.id_number], [])).toEqual([check]);
+    expect(unconfirmedExisting([check], [person.id_number], [person.id_number])).toEqual([]);
+  });
+  test("the most recent earlier submission is the one reported", () => {
+    const rows = [
+      { id_number: "7501015001089", order_number: "ARC-20241220-WAT", submitted_at: "2024-12-20T00:00:00Z" },
+      { id_number: " 7501015001089", order_number: "CC Watercrest 14 December 2026", submitted_at: "2026-12-14T08:00:00Z" },
+    ];
+    expect(latestChecksById(rows)).toEqual([check]);
+  });
+  test("an archive order without a spreadsheet date reports no date", () => {
+    expect(submittedAtFor("ARC-NODATE-CASCRUBET", "2025-01-01T00:00:00Z")).toBeNull();
+    expect(submittedAtFor("CC Ballito 29 December 2026", "2026-12-29T09:00:00Z")).toBe("2026-12-29T09:00:00Z");
+  });
+});
+
+describe("Excel list after a person is removed", () => {
+  test("keeps every column of the remaining people so the saved list can be rewritten", () => {
+    const rows = parseCandidateSheetRows([["note"], ["ID Number (Required)", "Surname", "First Name"],
+      [608076300086, "Mbanyaru", "Ahluma", "", "", "Matric", "", "", "", "", "", "", "0821234567"],
+      ["7501015001089", "Mokoena", "Thabo"]]);
+    const remaining = rows.filter((r) => r.candidate.id_number !== "7501015001089");
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].cells).toHaveLength(18);
+    expect(remaining[0].cells[0]).toBe("0608076300086");
+    expect(remaining[0].cells[5]).toBe("Matric");
+    expect(remaining[0].cells[12]).toBe("0821234567");
+  });
+});

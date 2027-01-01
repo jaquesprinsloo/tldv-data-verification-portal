@@ -92,6 +92,20 @@
       "when": 1798783446528,
       "tag": "0012_online_consent_preserve_links",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798827557694,
+      "tag": "0013_online_consent_late_linking",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798827849991,
+      "tag": "0014_online_consent_targets_trigger_context",
+      "breakpoints": true
     }
   ]
 }
