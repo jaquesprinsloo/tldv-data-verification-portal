@@ -17,12 +17,10 @@ import {
 } from "recharts";
 import { CHECK_COLUMNS, CHECK_META, isPlaceholderCandidate, generateManualRiskPdf, type ManualRiskCandidatePdf } from "@/lib/manualRiskPdf";
 import { fetchArchiveOriginalReport } from "@/lib/archiveOriginalReport";
-import { isSubmissionAccount } from "../../../supabase/functions/intake-public/accountRules";
-import { buildStoreSubmissionLink } from "./intakeLogic";
 import { PdfPreview } from "@/pages/ManualRiskAssessments";
 import { toast } from "sonner";
 import {
-  Users, ShieldCheck, Clock, AlertTriangle, CheckCircle2, Building2, Activity, Eye, Loader2, Copy, Volume2,
+  Users, ShieldCheck, Clock, AlertTriangle, CheckCircle2, Building2, Activity, Eye, Loader2, Volume2,
 } from "lucide-react";
 import {
   DashboardAudioGuide,
@@ -104,27 +102,10 @@ export function MrClientDashboardTab({
 }) {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [shareOpen, setShareOpen] = useState(false);
-  const [storeSearch, setStoreSearch] = useState("");
   const [guideOpen, setGuideOpen] = useState(false);
   const [guideTarget, setGuideTarget] = useState<DashboardGuideTarget | null>(null);
   const [guideDemoAction, setGuideDemoAction] = useState<DashboardDemoAction | null>(null);
-  const demoOwnedDialogRef = useRef<null | "share" | "flagged">(null);
-  const shareableStores = clients.filter((client) => isSubmissionAccount(client.client_name));
-  const matchingStores = shareableStores.filter((client) =>
-    client.client_name.toLowerCase().includes(storeSearch.trim().toLowerCase()),
-  );
-
-  const copyStoreLink = async (store: { id: string; client_name: string }) => {
-    try {
-      await navigator.clipboard.writeText(buildStoreSubmissionLink(window.location.origin, store.id));
-      setShareOpen(false);
-      toast.success(`Submission link copied for ${store.client_name}`);
-    } catch {
-      toast.error("Could not copy the link");
-    }
-  };
-
+  const demoOwnedDialogRef = useRef<null | "flagged">(null);
   const qc = useQueryClient();
 
   const { data: candidates = [], isLoading } = useQuery<Cand[]>({
@@ -250,23 +231,12 @@ export function MrClientDashboardTab({
   const [previewingSub, setPreviewingSub] = useState<string | null>(null);
 
   useEffect(() => {
-    if (guideOpen && guideDemoAction === "open-share-dialog") {
-      if (demoOwnedDialogRef.current === "flagged") setListView(null);
-      setStoreSearch("");
-      setShareOpen(true);
-      demoOwnedDialogRef.current = "share";
-      return;
-    }
     if (guideOpen && guideDemoAction === "open-flagged-dialog") {
-      if (demoOwnedDialogRef.current === "share") setShareOpen(false);
       setListView("flagged");
       demoOwnedDialogRef.current = "flagged";
       return;
     }
-    if (demoOwnedDialogRef.current === "share") {
-      setShareOpen(false);
-      demoOwnedDialogRef.current = null;
-    } else if (demoOwnedDialogRef.current === "flagged") {
+    if (demoOwnedDialogRef.current === "flagged") {
       setListView(null);
       demoOwnedDialogRef.current = null;
     }
@@ -415,7 +385,7 @@ export function MrClientDashboardTab({
       </Card>
 
       <Card
-        className={`p-4 border-slate-200/80 bg-slate-50/60 ${guideTarget === "open-submission" || guideTarget === "copy-link" ? "border-primary/40" : ""}`}
+        className={`p-4 border-slate-200/80 bg-slate-50/60 ${guideTarget === "open-submission" ? "border-primary/40" : ""}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -439,18 +409,6 @@ export function MrClientDashboardTab({
             <Button
               size="sm"
               variant="outline"
-              data-guide-target="copy-link"
-              className={`min-h-11 ${guideTarget === "copy-link" ? "guide-spotlight-button" : ""} ${guideDemoAction === "click-copy-link" ? "guide-demo-click" : ""}`}
-              onClick={() => {
-                setStoreSearch("");
-                setShareOpen(true);
-              }}
-            >
-              Copy shareable link
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
               className="min-h-11"
               onClick={async () => {
                 try {
@@ -466,44 +424,6 @@ export function MrClientDashboardTab({
           </div>
         </div>
       </Card>
-
-      <Dialog
-        open={shareOpen}
-        onOpenChange={(open) => {
-          setShareOpen(open);
-          if (!open && demoOwnedDialogRef.current === "share") {
-            demoOwnedDialogRef.current = null;
-          }
-        }}
-      >
-        <DialogContent
-          className="w-[calc(100%-2rem)] sm:max-w-md"
-          onInteractOutside={(e) => {
-            if ((e.target as HTMLElement | null)?.closest('[data-guide-player="true"]')) {
-              e.preventDefault();
-            }
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Copy a store submission link</DialogTitle>
-            <DialogDescription>Choose the store the link is for.</DialogDescription>
-          </DialogHeader>
-          <Input aria-label="Search stores" placeholder="Search stores" className="min-h-11 text-base"
-            value={storeSearch} onChange={(e) => setStoreSearch(e.target.value)} />
-          <div className="grid max-h-[45dvh] gap-2 overflow-y-auto p-1">
-            {matchingStores.map((store) => (
-              <Button key={store.id} variant="outline" onClick={() => void copyStoreLink(store)}
-                className="h-auto min-h-11 min-w-0 justify-between gap-2 whitespace-normal text-left">
-                <span className="min-w-0 break-words">{store.client_name}</span>
-                <Copy aria-hidden="true" className="h-4 w-4 shrink-0" />
-              </Button>
-            ))}
-            {matchingStores.length === 0 && <p className="text-sm text-muted-foreground">
-              {shareableStores.length === 0 ? "No stores are available to share." : "No stores match your search."}
-            </p>}
-          </div>
-        </DialogContent>
-      </Dialog>
 
       <div
         data-guide-target="kpi-cards"

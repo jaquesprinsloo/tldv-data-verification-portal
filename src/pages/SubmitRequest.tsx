@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -7,12 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Card, CardContent } from "@/components/ui/card";
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, FileUp, Loader2, Play, Trash2, Users, Search, Plus, Volume2, X } from "lucide-react";
 import { AddAccountDialog } from "@/components/manual-risk/AddAccountDialog";
 import { SubmissionAudioGuide } from "@/components/manual-risk/SubmissionAudioGuide";
 import type { SubmissionDemoAction, SubmissionGuideStep } from "@/components/manual-risk/submissionGuideSteps";
 import { isSubmissionAccount } from "../../supabase/functions/intake-public/accountRules";
+import { consentUploadProblem, type ConsentMethod } from "../../supabase/functions/intake-public/consentStatus";
 import preApplicheckLogo from "@/assets/preapplicheck-logo-mark.png";
 import { buildOrderNumberBase, parseSaId, parseCandidateSheetRows, idKey, describeCheckAge, formatCheckDate, undecidedExistingChecks, CANDIDATE_TEMPLATE_URL, CANDIDATE_TEMPLATE_FILE_NAME, CANDIDATE_SHEET_ACCEPT, storeSlug, selectIntakeFiles, intakeFileContentType, INTAKE_MAX_FILES, INTAKE_FILE_LIMITS_LABEL, INTAKE_FILE_ACCEPT, type IntakeCandidate, type ExistingCheck } from "@/components/manual-risk/intakeLogic";
 import { buildCandidateWorkbook, XLSX_MIME } from "@/lib/candidateWorkbook";
@@ -68,7 +70,10 @@ export default function SubmitRequest() {
   const [mode, setMode] = useState<"single" | "batch" | null>(null);
   const [batchRows, setBatchRows] = useState<CandidateRow[]>([]);
   const [consent, setConsent] = useState(false);
-  const [useOnlineConsent, setUseOnlineConsent] = useState(false);
+  // Signed forms uploaded now, or digital consents the candidates were asked to complete.
+  const [consentMethod, setConsentMethod] = useState<ConsentMethod | null>(null);
+  // Requests are made from the portal only.
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [fileWarnings, setFileWarnings] = useState<{ name: string; reason: string }[]>([]);
   const [candidateSheet, setCandidateSheet] = useState<{ file: File; candidates: IntakeCandidate[] } | null>(null);
@@ -100,9 +105,7 @@ export default function SubmitRequest() {
         if (error) throw error;
         const list: Store[] = (data?.clients ?? []).filter((s: Store) => isSubmissionAccount(s.client_name));
         setStores(list);
-        if (data?.requires_link) {
-          setStoresError("Please use the store link you were sent, or sign in to the portal, to choose a store.");
-        }
+        if (data?.requires_sign_in) { setNeedsSignIn(true); return; }
         const match = list.find((s) => s.id === clientParam)
           ?? list.find((s) => storeSlug(s.client_name) === storeParam);
         if (match) setStoreChosen(match.id);
@@ -258,7 +261,8 @@ export default function SubmitRequest() {
   const submitRequest = async () => {
     if (!storeChosen) { toast.error("Select the store first"); return; }
     if (!consent) { toast.error("Please confirm you have the required consent before submitting"); return; }
-    if (!files.length && !(canAddAccount && useOnlineConsent)) { toast.error("Upload a signed indemnity or select the completed online consent option"); return; }
+    const consentProblem = consentUploadProblem(consentMethod, files.length);
+    if (consentProblem) { toast.error(consentProblem); return; }
     const candidates = batchRows.filter((c) => c.id_number.trim() || c.first_name.trim() || c.surname.trim());
     if (!candidates.length) { toast.error("Add at least one candidate"); return; }
     for (const c of candidates) {
@@ -322,7 +326,7 @@ export default function SubmitRequest() {
             date_of_birth: c.date_of_birth ?? null,
           })),
           indemnity_paths: paths,
-          use_online_consent: canAddAccount && useOnlineConsent,
+          consent_method: consentMethod,
           resubmission_confirmed_ids: resubmitConfirmed,
           candidate_sheet: sheetMeta,
           notes: "",
@@ -332,6 +336,7 @@ export default function SubmitRequest() {
       if (data?.existing_checks?.length) {
         setServerChecks((prev) => ({ ...prev, ...Object.fromEntries((data.existing_checks as ExistingCheck[]).map((c) => [idKey(c.id_number), c])) }));
       }
+      if (data?.requires_sign_in) setNeedsSignIn(true);
       if (data?.error) throw new Error(data.error);
       setResult({ order_number: data.order_number });
       setStep(5);
@@ -346,7 +351,7 @@ export default function SubmitRequest() {
   const resetForAnother = () => {
     setMode(null);
     setBatchRows([]);
-    setConsent(false); setUseOnlineConsent(false);
+    setConsent(false); setConsentMethod(null);
     setFiles([]); setFileWarnings([]); setCandidateSheet(null);
     setServerChecks({}); setResubmitConfirmed([]);
     setResult(null);
@@ -393,6 +398,22 @@ export default function SubmitRequest() {
   const closeToDashboard = () => {
     navigate("/admin/manual-risk-assessments");
   };
+
+  if (needsSignIn) {
+    return (
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center px-4 text-center">
+        <img src={preApplicheckLogo} alt="PreAppliCheck" className="h-24 mb-8" />
+        <h1 className="text-2xl font-bold mb-2">Sign in to submit a request</h1>
+        <p className="text-muted-foreground max-w-md">
+          Background screening requests are now submitted from inside the portal. Sign in, then choose
+          “Open submission page” on your dashboard.
+        </p>
+        <Button asChild className="mt-8 min-h-[44px] bg-red-600 hover:bg-red-700">
+          <Link to="/admin/login">Sign in to the portal</Link>
+        </Button>
+      </div>
+    );
+  }
 
   if (finished) {
     return (
@@ -687,25 +708,45 @@ export default function SubmitRequest() {
                 <Card data-guide-target="documents-upload" className={activeTarget === "documents-upload" ? "guide-spotlight" : ""}>
                   <CardContent className="pt-6 space-y-4">
                     <div>
-                      <h2 className="text-lg font-semibold mb-1">Documents</h2>
+                      <h2 className="text-lg font-semibold mb-1">Consent</h2>
                       <p className="text-sm text-muted-foreground">
-                        Attach the signed indemnity (and any other consent documents). PDF, photo (JPG, PNG, HEIC, WEBP) or Word files, {INTAKE_FILE_LIMITS_LABEL}.
+                        Are you uploading signed consent forms, or have you requested digital consents? Uploads may be PDF, photo (JPG, PNG, HEIC, WEBP) or Word files, {INTAKE_FILE_LIMITS_LABEL}.
                       </p>
                     </div>
-                    {canAddAccount && <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
-                      <Checkbox checked={useOnlineConsent} onCheckedChange={v=>setUseOnlineConsent(v===true)} aria-label="Use completed online candidate consents" />
-                      <span>The candidate(s) have completed the online consent.<span className="block text-muted-foreground mt-1">You may submit without re-uploading their indemnity. Exact ID, first name and surname matches link automatically; differences wait for Master Admin review. Any candidate without an online consent still needs an uploaded signed indemnity.</span></span>
-                    </label>}
+                    <RadioGroup
+                      aria-label="How consent is provided"
+                      value={consentMethod ?? ""}
+                      onValueChange={(v) => setConsentMethod(v as ConsentMethod)}
+                      className="grid gap-3 sm:grid-cols-2"
+                    >
+                      {([
+                        ["uploaded", "I am uploading signed consent forms", "Attach the signed forms below."],
+                        ["digital", "I have requested digital consents", "The candidate(s) were asked to complete the online consent. No upload is needed."],
+                      ] as const).map(([value, title, hint]) => (
+                        <label key={value} className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-lg border-2 p-3 text-sm ${consentMethod === value ? "border-red-600 bg-red-50/50" : "border-border"}`}>
+                          <RadioGroupItem value={value} className="mt-0.5" />
+                          <span><span className="font-medium">{title}</span><span className="block text-muted-foreground mt-1">{hint}</span></span>
+                        </label>
+                      ))}
+                    </RadioGroup>
+                    {consentMethod === "digital" && (
+                      <p className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
+                        You can submit now. The request waits for each digital consent, which links on its own when the ID number,
+                        first name and surname match. If you already hold a signed form for someone, you may still attach it below.
+                      </p>
+                    )}
+                    {consentMethod && <>
                     <label className="block">
                       <input type="file" multiple accept={INTAKE_FILE_ACCEPT} className="hidden"
                         onChange={(e) => { onFilesChosen(e.target.files); e.currentTarget.value = ""; }} />
                       <span className="inline-flex items-center justify-center min-h-[44px] rounded-md border border-dashed px-4 py-2 text-sm hover:bg-muted/50 cursor-pointer">
-                        <FileUp className="h-4 w-4 mr-2" /> Choose files to upload
+                        <FileUp className="h-4 w-4 mr-2" /> Choose files to upload{consentMethod === "digital" ? " (optional)" : ""}
                       </span>
                     </label>
                     <p className="text-sm text-muted-foreground" data-testid="attachment-count">
                       {files.length} of {INTAKE_MAX_FILES} files attached
                     </p>
+                    </>}
                     {fileWarnings.length > 0 && (
                       <div role="alert" className="rounded-md border border-red-600 bg-red-50 p-3 text-sm text-red-800">
                         <div className="flex items-start justify-between gap-3">

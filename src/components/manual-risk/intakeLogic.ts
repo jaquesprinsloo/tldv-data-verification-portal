@@ -1,4 +1,4 @@
-// Pure helpers shared by the public /submit-request page, the admin Intake
+// Pure helpers shared by the portal /submit-request page, the admin Intake
 // Requests tab and the intake edge function behaviour tests.
 
 export type IntakeCandidate = {
@@ -241,12 +241,6 @@ export function storeSlug(clientName: string): string {
     .replace(/[^a-z0-9]+/g, "");
 }
 
-/** Use the account ID rather than a name slug so renames and duplicate names don't break links. */
-export function buildStoreSubmissionLink(origin: string, clientId: string): string {
-  const link = new URL("/submit-request", origin);
-  link.searchParams.set("client", clientId);
-  return link.href;
-}
 
 /* ── Submission attachments ───────────────────────────────────────────── */
 

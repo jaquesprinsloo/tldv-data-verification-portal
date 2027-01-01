@@ -3,11 +3,14 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { z } from 'npm:zod@3';
 import { LOGO_BASE64 } from './logo.ts';
 import { isSubmissionAccount } from './accountRules.ts';
-import { allHaveOnlineConsents } from '../_shared/onlineConsentMatching.ts';
+import { consentStatusLabels, consentUploadProblem, countConsentFiles } from './consentStatus.ts';
 import { latestChecksById, normalizeIdNumber, submittedAtFor, unconfirmedExisting, type ExistingCheck, type ExistingCheckRow } from './existingChecks.ts';
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY');
 const ADMIN_CC = 'admin@tldv.co.za';
+// The only recipient of the "new submission waiting" alert.
+const ADMIN_ALERT_TO = 'admin@tldv.co.za';
+const PORTAL_REQUESTS_URL = 'https://portal.tldv.co.za/admin/manual-risk-assessments?tab=intake';
 // TEMPORARILY DISABLED for mock testing — set to true to re-enable.
 const CASH_CRUSADERS_CC_ENABLED = false;
 const CASH_CRUSADERS_CCS = ['jardelg@cashcrusaders.co.za', 'hradmin1@cashcrusaders.co.za'];
@@ -112,6 +115,8 @@ const SubmitSchema = z.object({
   }),
   candidates: z.array(CandidateSchema).min(1).max(200),
   indemnity_paths: z.array(z.string().regex(/^intake\/[\w.\-\/]+$/, 'Invalid document path')).max(20),
+  consent_method: z.enum(['uploaded', 'digital']).optional(),
+  // Sent by app versions from before the consent choice; treated as digital consents.
   use_online_consent: z.boolean().optional().default(false),
   resubmission_confirmed_ids: z.array(z.string().trim().min(5).max(30)).max(200).optional().default([]),
   candidate_sheet: z.object({
@@ -136,10 +141,6 @@ const DirectorySchema = z.object({
   store: z.string().trim().max(120).optional(),
   client: z.string().uuid().optional(),
 });
-
-function storeSlug(clientName: string): string {
-  return (clientName ?? '').toLowerCase().replace(/^cash\s+crusaders\s+/, '').replace(/[^a-z0-9]+/g, '');
-}
 
 /** True only for a signed-in portal user holding a role (staff / client-facing). */
 async function isPortalUser(req: Request): Promise<boolean> {
@@ -239,6 +240,15 @@ Deno.serve(async (req) => {
       });
     }
 
+    // Requests are made from the portal only: every action needs a signed-in portal user.
+    const portalUser = await isPortalUser(req);
+    if (!portalUser) {
+      return new Response(JSON.stringify({
+        error: 'Sign in to the portal to submit a request.',
+        requires_sign_in: true, clients: [], checks: [], requests: [], known: false, name: null,
+      }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+
     // ── Signed one-time upload URL for intake documents ─────────────────
     if (raw.action === 'upload_url') {
       const parsed = UploadUrlSchema.safeParse(raw);
@@ -269,24 +279,12 @@ Deno.serve(async (req) => {
           status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
-      const portalUser = await isPortalUser(req);
-      const wantStore = (parsed.data.store ?? '').toLowerCase();
-      const wantClient = parsed.data.client ?? '';
-      if (!portalUser && !wantStore && !wantClient) {
-        // Public visitors only see the single store their shared link names.
-        return new Response(JSON.stringify({ clients: [], requires_link: true }), {
-          status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
-      }
       const { data, error } = await supabaseAdmin
         .from('manual_risk_clients')
         .select('id, client_name')
         .order('client_name', { ascending: true });
       if (error) throw new Error(error.message);
-      let clients = (data ?? []).filter((c) => isSubmissionAccount(c.client_name));
-      if (!portalUser) {
-        clients = clients.filter((c) => (wantClient && c.id === wantClient) || (wantStore && storeSlug(c.client_name) === wantStore)).slice(0, 1);
-      }
+      const clients = (data ?? []).filter((c) => isSubmissionAccount(c.client_name));
       return new Response(JSON.stringify({ clients }), {
         status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -298,11 +296,6 @@ Deno.serve(async (req) => {
       if (!parsed.success) {
         return new Response(JSON.stringify({ error: 'Invalid request' }), {
           status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
-      }
-      if (!(await isPortalUser(req))) {
-        return new Response(JSON.stringify({ known: false, name: null }), {
-          status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
       const email = parsed.data.email.toLowerCase();
@@ -325,9 +318,26 @@ Deno.serve(async (req) => {
           status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
-      // Only signed-in portal users may learn that a person is on record.
-      const checks = (await isPortalUser(req)) ? await findExistingChecks(parsed.data.id_numbers) : [];
+      const checks = await findExistingChecks(parsed.data.id_numbers);
       return new Response(JSON.stringify({ checks }), {
+        status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // ── Requests still waiting to be processed, for the client Pending tab ─
+    if (raw.action === 'pending_requests') {
+      const rows = await readAll<any>(() => supabaseAdmin.from('manual_risk_intakes')
+        .select('id, order_number, client_id, submission_type, created_at, consent_method, indemnity_files, manual_risk_intake_candidates(count)')
+        .eq('status', 'pending').is('processed_submission_id', null));
+      const requests = rows.map((r) => {
+        const candidates = r.manual_risk_intake_candidates?.[0]?.count ?? 0;
+        return {
+          id: r.id, order_number: r.order_number, client_id: r.client_id, submission_type: r.submission_type,
+          created_at: r.created_at, candidates,
+          consent: consentStatusLabels({ method: r.consent_method, ...countConsentFiles(r.indemnity_files), candidates }),
+        };
+      }).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      return new Response(JSON.stringify({ requests }), {
         status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
@@ -340,19 +350,14 @@ Deno.serve(async (req) => {
       });
     }
     const input = parsed.data;
-    const portalUser = await isPortalUser(req);
-    if (!input.indemnity_paths.length && !(input.use_online_consent && portalUser)) {
-      return new Response(JSON.stringify({ error: 'Upload a signed indemnity. Only signed-in portal users may select completed online consents.' }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-    }
-
-    if (!input.indemnity_paths.length) {
-      const online=[]; let cursor:string|null=null;
-      while(true){let query=supabaseAdmin.from('online_candidate_consents').select('id,id_number,first_name,surname').in('status',['waiting','linked']).order('id').limit(200);if(cursor)query=query.gt('id',cursor);const {data,error}=await query;if(error)throw error;if(!data?.length)break;online.push(...data);cursor=data[data.length-1].id;}
-      if(!allHaveOnlineConsents(input.candidates,online))return new Response(JSON.stringify({error:'Not all candidates have a matching online consent. Attach the missing signed indemnities or ask the candidates to complete the online consent first.'}),{status:200,headers:{...corsHeaders,'Content-Type':'application/json'}});
+    const consentMethod = input.consent_method ?? (input.use_online_consent ? 'digital' : 'uploaded');
+    const consentProblem = consentUploadProblem(consentMethod, input.indemnity_paths.length);
+    if (consentProblem) {
+      return new Response(JSON.stringify({ error: consentProblem }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
     // A person already on record needs the submitter's confirmation before being checked again.
     let resubmissions: ExistingCheck[] = [];
-    if (portalUser) {
+    {
       const submittedIds = input.candidates.map((c) => c.id_number);
       const existing = await findExistingChecks(submittedIds);
       const undecided = unconfirmedExisting(existing, submittedIds, input.resubmission_confirmed_ids);
@@ -427,8 +432,9 @@ Deno.serve(async (req) => {
           const person = input.candidates.find((c) => normalizeIdNumber(c.id_number) === r.id_number);
           return `Resubmission confirmed by submitter: ${person?.first_name ?? ''} ${person?.surname ?? ''} (${r.id_number}) — previous reference ${r.order_number}${r.submitted_at ? `, submitted ${r.submitted_at.slice(0, 10)}` : ''}.`;
         })].filter(Boolean).join('\n') || null,
+        consent_method: consentMethod,
         status: 'pending',
-        source: 'public_form',
+        source: 'portal',
       })
       .select('id').single();
     if (intakeErr || !intake) throw new Error(intakeErr?.message ?? 'Intake insert failed');
@@ -518,8 +524,36 @@ Deno.serve(async (req) => {
       emailFailure = (e as Error).message;
     }
 
+    // Separate alert so the office knows a request is waiting without opening the portal.
+    let alertSent = false;
+    try {
+      const { data: saved } = await supabaseAdmin.from('manual_risk_intakes').select('indemnity_files').eq('id', intake.id).single();
+      const consent = consentStatusLabels({ method: consentMethod, ...countConsentFiles(saved?.indemnity_files ?? indemnityFiles), candidates: candidates.length });
+      const row = (label: string, value: string, last = false) => `<tr><td style="padding:10px 14px;font-size:13px;color:#6b7280;${last ? '' : 'border-bottom:1px solid #e5e7eb;'}width:150px">${label}</td><td style="padding:10px 14px;font-size:13px;color:#111;${last ? '' : 'border-bottom:1px solid #e5e7eb;'}font-weight:600">${value}</td></tr>`;
+      const people = candidates.map((c) => `<li style="margin:0 0 4px">${esc(`${c.first_name} ${c.surname}`)} — <span style="font-family:'Courier New',monospace">${esc(c.id_number)}</span></li>`).join('');
+      const again = resubmissions.map((r) => `<li style="margin:0 0 4px">${esc(r.id_number)} — previous reference ${esc(r.order_number)}${r.submitted_at ? `, submitted ${esc(r.submitted_at.slice(0, 10))}` : ''}</li>`).join('');
+      const alertHtml = `
+        <p style="margin:0 0 16px;font-size:15px;line-height:1.5">A new submission is waiting in External Requests.</p>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e5e7eb;border-radius:6px;margin:0 0 20px">
+          ${row('Order Number', esc(orderNumber))}
+          ${row('Store', esc(client.client_name))}
+          ${row('Submitted by', `${esc(submitterName)}<br/><span style="font-weight:400">${esc(input.submitter.email.toLowerCase())}${input.submitter.phone ? ` · ${esc(input.submitter.phone)}` : ''}</span>`)}
+          ${row('Candidates', `${candidates.length} (${input.submission_type === 'batch' ? 'batch' : 'single'})`)}
+          ${row('Consent', esc(consent.join(' · ') || 'No consent attached'), true)}
+        </table>
+        <h3 style="margin:0 0 10px;font-size:14px;color:#111">Candidates</h3>
+        <ul style="margin:0 0 20px;padding-left:20px;font-size:13px;line-height:1.5;color:#111">${people}</ul>
+        ${again ? `<h3 style="margin:0 0 10px;font-size:14px;color:#111">Confirmed resubmissions</h3><ul style="margin:0 0 20px;padding-left:20px;font-size:13px;line-height:1.5;color:#111">${again}</ul>` : ''}
+        <p style="margin:0 0 8px"><a href="${PORTAL_REQUESTS_URL}" style="display:inline-block;background:#dc2626;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:12px 20px;border-radius:6px">Open External Requests</a></p>`;
+      await sendEmail([ADMIN_ALERT_TO], [], `New submission waiting — ${orderNumber}`, emailShell(orderNumber, alertHtml));
+      alertSent = true;
+    } catch (e) {
+      console.error('Admin alert email failed:', (e as Error).message);
+    }
+
     return new Response(JSON.stringify({
       ok: true,
+      admin_alert_sent: alertSent,
       intake_id: intake.id,
       order_number: orderNumber,
       email_sent: emailSent,

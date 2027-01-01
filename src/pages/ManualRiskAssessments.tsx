@@ -21,6 +21,16 @@ import { cn } from "@/lib/utils";
 const TabsList = ({ className, ...p }: React.ComponentProps<typeof BaseTabsList>) => (
   <BaseTabsList className={cn("h-auto w-full flex flex-wrap justify-start gap-1 rounded-xl border bg-card p-1.5 shadow-sm", className)} {...p} />
 );
+/** Red count on a tab so waiting work is visible without opening it. */
+const TabCount = ({ count, title }: { count: number; title: string }) => count > 0 ? (
+  <span data-testid="tab-count" title={title} aria-label={title}
+    className="ml-2 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold">
+    {count}
+  </span>
+) : null;
+const ConsentBadge = ({ label }: { label: string }) => (
+  <Badge variant="outline" className={label.startsWith("Awaiting") ? "border-amber-400 text-amber-700" : "border-emerald-400 text-emerald-700"}>{label}</Badge>
+);
 const TabsTrigger = ({ className, ...p }: React.ComponentProps<typeof BaseTabsTrigger>) => (
   <BaseTabsTrigger className={cn("h-9 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm", className)} {...p} />
 );
@@ -43,6 +53,7 @@ import OnlineConsentsTab from "@/components/manual-risk/OnlineConsentsTab";
 import { onlineConsentAction, purgeSubmissionConsents } from "@/lib/onlineConsentActions";
 import { AddAccountDialog } from "@/components/manual-risk/AddAccountDialog";
 import { includeInvoicedAccountChecks } from "../../supabase/functions/intake-public/accountRules";
+import { consentStatusLabels, countConsentFiles, requestStatusLabel } from "../../supabase/functions/intake-public/consentStatus";
 import { readPendingPtvsCandidates } from "@/lib/ptvsPendingCandidates";
 import { discountExportLabel } from "@/lib/discountLabel";
 import { MrDashboardTab } from "@/components/manual-risk/MrDashboardTab";
@@ -459,7 +470,8 @@ export default function ManualRiskAssessments() {
   const [detailsSubId, setDetailsSubId] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState<string | null>(null);
   const [previewReport, setPreviewReport] = useState<{ blob: Blob; title: string } | null>(null);
-  const [activeTab, setActiveTab] = useState<string>("submissions");
+  // An alert email can open a tab directly (?tab=intake).
+  const [activeTab, setActiveTab] = useState<string>(() => new URLSearchParams(window.location.search).get("tab") || "submissions");
   const [resendingId, setResendingId] = useState<string | null>(null);
   // Client-facing profiles get a read-only view: no costing, no invoicing,
   // no supplier reports and no ability to create or change submissions.
@@ -513,7 +525,7 @@ export default function ManualRiskAssessments() {
   const SUBMISSION_COLS =
     "id, order_number, client_id, submission_type, status, notes, created_at, requested_checks, " +
     "sent_at, sent_to_supplier_at, compliance_flag, invoiced_at, invoice_number, invoice_file_path, " +
-    "indemnity_files, report_onedrive_web_url, report_onedrive_item_id, report_onedrive_path, " +
+    "indemnity_files, consent_method, report_onedrive_web_url, report_onedrive_item_id, report_onedrive_path, " +
     "report_shared_onedrive_web_url, report_shared_onedrive_item_id, report_shared_onedrive_path, " +
     "supplier_report_files, recipients, is_archive, archive_batch_label, archive_report_path, archive_report_name, archive_report_files";
 
@@ -551,6 +563,7 @@ export default function ManualRiskAssessments() {
       timer = setTimeout(() => {
         timer = null;
         qc.invalidateQueries({ queryKey: ["mra-submissions"], refetchType: "active" });
+        qc.invalidateQueries({ queryKey: ["mra-pending-requests"], refetchType: "active" });
         qc.invalidateQueries({ queryKey: ["mra-dashboard-cands"], refetchType: "active" });
         qc.invalidateQueries({ queryKey: ["mra-dashboard-recon-lines"], refetchType: "active" });
         qc.invalidateQueries({ queryKey: ["mra-client-dash-cands"], refetchType: "active" });
@@ -600,6 +613,43 @@ export default function ManualRiskAssessments() {
   });
 
 
+
+  // Waiting counts for the External Requests and Online Consents tab badges.
+  const { data: intakeWaiting = 0 } = useQuery({
+    queryKey: ["mra-intake-count"],
+    enabled: !!allowed && !clientFacing,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const { count, error } = await sb.from("manual_risk_intakes")
+        .select("id", { count: "exact", head: true }).eq("status", "pending");
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+  const { data: consentsWaiting = 0 } = useQuery({
+    queryKey: ["online-consents", "waiting-count"],
+    enabled: !!allowed && isMasterAdmin,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const { count, error } = await sb.from("online_candidate_consents")
+        .select("id", { count: "exact", head: true }).eq("status", "waiting");
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+
+  // Requests a client has submitted that an admin has not processed yet.
+  const { data: requestedIntakes = [], isError: requestedError } = useQuery({
+    queryKey: ["mra-pending-requests"],
+    enabled: !!allowed && clientFacing,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.functions.invoke("intake-public", { body: { action: "pending_requests" } });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      return (data?.requests ?? []) as { id: string; order_number: string; client_id: string | null; submission_type: string; created_at: string; candidates: number; consent: string[] }[];
+    },
+  });
 
   const clientById = useMemo(() => {
     const m = new Map<string, Client>();
@@ -797,8 +847,9 @@ export default function ManualRiskAssessments() {
             <TabsContent value="submissions" className="mt-4">
               <Card className="p-4">
                 <p className="text-sm text-muted-foreground mb-4">
-                  {openSubmissions.length} check group(s) still awaiting verification feedback.
+                  {requestedIntakes.length + openSubmissions.length} check group(s) still awaiting verification feedback.
                 </p>
+                {requestedError && <p role="alert" className="text-sm text-red-600 mb-4">Newly requested submissions could not be loaded. Reload the page to try again.</p>}
                 <div className="overflow-x-auto">
                   <Table>
                     <TableHeader>
@@ -811,7 +862,21 @@ export default function ManualRiskAssessments() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {openSubmissions.length === 0 ? (
+                      {requestedIntakes.map((r) => (
+                        <TableRow key={r.id}>
+                          <TableCell className="font-mono text-xs">{r.order_number}</TableCell>
+                          <TableCell>{r.client_id ? clientById.get(r.client_id)?.client_name ?? "—" : "—"}</TableCell>
+                          <TableCell><Badge variant="outline">{r.submission_type === "single" ? "Single" : "Batch"}</Badge></TableCell>
+                          <TableCell>{new Date(r.created_at).toLocaleDateString()}</TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge className="bg-sky-600 hover:bg-sky-600">{requestStatusLabel("requested")}</Badge>
+                              {r.consent.map((label) => <ConsentBadge key={label} label={label} />)}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                      {requestedIntakes.length + openSubmissions.length === 0 ? (
                         <TableRow>
                           <TableCell colSpan={5} className="text-center text-muted-foreground py-8">
                             Nothing outstanding — every submission has been released.
@@ -824,9 +889,12 @@ export default function ManualRiskAssessments() {
                           <TableCell><Badge variant="outline">{s.submission_type === "single" ? "Single" : "Batch"}</Badge></TableCell>
                           <TableCell>{new Date(s.created_at).toLocaleDateString()}</TableCell>
                           <TableCell>
-                            <Badge className={s.status === "completed" ? "bg-emerald-600" : "bg-amber-500 hover:bg-amber-500"}>
-                              {s.status === "completed" ? "Ready for release" : "In progress"}
-                            </Badge>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge className={s.status === "completed" ? "bg-emerald-600" : "bg-amber-500 hover:bg-amber-500"}>
+                                {requestStatusLabel(s.status === "completed" ? "completed" : "open")}
+                              </Badge>
+                              {consentStatusLabels({ method: (s as any).consent_method, ...countConsentFiles((s as any).indemnity_files) }).map((label) => <ConsentBadge key={label} label={label} />)}
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -883,8 +951,11 @@ export default function ManualRiskAssessments() {
             <TabsTrigger value="submissions"><FileText className="h-4 w-4 mr-2" />Submissions</TabsTrigger>
             <TabsTrigger value="intake">
               <Inbox className="h-4 w-4 mr-2" />External Requests
+              <TabCount count={intakeWaiting} title={`${intakeWaiting} external request(s) waiting to be processed`} />
             </TabsTrigger>
-            {isMasterAdmin && <TabsTrigger value="online-consents"><FileText className="h-4 w-4 mr-2" />Online Consents</TabsTrigger>}
+            {isMasterAdmin && <TabsTrigger value="online-consents"><FileText className="h-4 w-4 mr-2" />Online Consents
+              <TabCount count={consentsWaiting} title={`${consentsWaiting} online consent(s) waiting to be linked`} />
+            </TabsTrigger>}
             <TabsTrigger value="accounts"><Users className="h-4 w-4 mr-2" />Accounts</TabsTrigger>
             <TabsTrigger value="invoiced"><FileText className="h-4 w-4 mr-2" />Invoiced</TabsTrigger>
             <TabsTrigger value="clients"><Users className="h-4 w-4 mr-2" />Clients</TabsTrigger>

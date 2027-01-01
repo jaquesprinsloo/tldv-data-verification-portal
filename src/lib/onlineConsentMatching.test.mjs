@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {consentMatchKind,allHaveOnlineConsents} from '../../supabase/functions/_shared/onlineConsentMatching';
+import {consentMatchKind} from '../../supabase/functions/_shared/onlineConsentMatching';
 const candidate={id_number:'0010105009087',first_name:'Thabo',surname:'Mokoena'};
 test('exact matches require all three identity fields',()=>expect(consentMatchKind(candidate,{...candidate})).toBe('exact'));
 test('case and simple spacing differences do not stop an exact match',()=>expect(consentMatchKind(candidate,{...candidate,first_name:'  THABO ',surname:'MOKOENA'})).toBe('exact'));
@@ -11,4 +11,3 @@ test('exact ID with two name spelling differences requires review',()=>expect(co
 test('three ID differences are not a proposed match',()=>expect(consentMatchKind(candidate,{...candidate,id_number:'0010105009998'})).toBeNull());
 test('different name and different ID do not match',()=>expect(consentMatchKind(candidate,{...candidate,first_name:'Thebo',id_number:'0010105009088'})).toBeNull());
 test('empty identity fields never match',()=>expect(consentMatchKind(candidate,{...candidate,first_name:''})).toBeNull());
-test('batch without uploads needs an online consent for every candidate',()=>{expect(allHaveOnlineConsents([candidate,{...candidate,id_number:'9910105009087',first_name:'Nomsa'}],[candidate])).toBe(false);expect(allHaveOnlineConsents([candidate],[candidate])).toBe(true);expect(allHaveOnlineConsents([],[])).toBe(false);});

@@ -11,6 +11,7 @@ import {
 import { ChevronDown, ChevronRight, Download, FileSpreadsheet, Inbox, Loader2, PlayCircle, RefreshCw, Trash2 } from "lucide-react";
 import { buildCandidateWorkbook } from "@/lib/candidateWorkbook";
 import { onlineConsentAction } from "@/lib/onlineConsentActions";
+import { consentStatusLabels, countConsentFiles } from "../../../supabase/functions/intake-public/consentStatus";
 import {
   buildCsiRows, buildOrderNumberBase, parseCandidateSheet, sheetMatchesCandidates,
 } from "./intakeLogic";
@@ -31,7 +32,7 @@ type IntakeRow = {
   submitter_phone: string | null; consent_confirmed_at: string;
   indemnity_files: IndemnityMeta[] | null; notes: string | null;
   candidate_sheet?: { name: string; path: string; uploaded_at?: string } | null;
-  status: string; created_at: string;
+  status: string; created_at: string; consent_method?: string | null;
 };
 
 type IntakeCandidateRow = {
@@ -61,6 +62,7 @@ export default function IntakeTab({ clients, userId }: { clients: any[]; userId:
       if (error) throw error;
       const list = (intakes ?? []) as IntakeRow[];
       setRows(list);
+      qc.setQueryData(["mra-intake-count"], list.length);
       if (list.length) {
         const { data: cRows, error: cErr } = await sb
           .from("manual_risk_intake_candidates").select("*")
@@ -171,6 +173,7 @@ export default function IntakeTab({ clients, userId }: { clients: any[]; userId:
           client_id: row.client_id,
           submission_type: row.submission_type,
           status: "open",
+          consent_method: row.consent_method ?? "uploaded",
           requested_checks: ["id_verification", "risk_assessment"],
           created_by: userId,
           recipients: [{ name: row.submitter_name, email: row.submitter_email, primary: true }],
@@ -283,7 +286,7 @@ export default function IntakeTab({ clients, userId }: { clients: any[]; userId:
             </Button>
           </div>
           <p className="text-sm text-muted-foreground mt-1">
-            Submissions captured by store staff on the public request page. Download the supplier sheet, place the order, then click Process — today's numbering starts at <span className="font-mono">{todayBase}</span>.
+            Submissions made by signed-in portal users on the request page. Download the supplier sheet, place the order, then click Process — today's numbering starts at <span className="font-mono">{todayBase}</span>.
           </p>
         </CardHeader>
         <CardContent>
@@ -329,7 +332,14 @@ export default function IntakeTab({ clients, userId }: { clients: any[]; userId:
                           {row.submitter_phone && <div className="text-xs text-muted-foreground">{row.submitter_phone}</div>}
                         </TableCell>
                         <TableCell>{row.submission_type === "batch" ? `${candidates.length} (batch)` : "1"}</TableCell>
-                        <TableCell>{row.indemnity_files?.length ?? 0}</TableCell>
+                        <TableCell>
+                          <div>{row.indemnity_files?.length ?? 0}</div>
+                          <div className="mt-1 flex flex-col items-start gap-1">
+                            {consentStatusLabels({ method: row.consent_method, ...countConsentFiles(row.indemnity_files), candidates: candidates.length }).map((label) => (
+                              <Badge key={label} variant="outline" className={`whitespace-nowrap ${label.startsWith("Awaiting") ? "border-amber-400 text-amber-700" : "border-emerald-400 text-emerald-700"}`}>{label}</Badge>
+                            ))}
+                          </div>
+                        </TableCell>
                         <TableCell className="whitespace-nowrap text-xs">
                           {new Date(row.created_at).toLocaleString("en-ZA", { dateStyle: "medium", timeStyle: "short" })}
                         </TableCell>

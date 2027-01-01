@@ -9,7 +9,6 @@ import {
   sheetMatchesCandidates,
   fillTemplateSheetXml,
   storeSlug,
-  buildStoreSubmissionLink,
   CSI_HEADERS,
 } from "./intakeLogic.ts";
 
@@ -145,11 +144,6 @@ describe("store share-link slugs", () => {
   });
 });
 
-test("the copied submission link identifies exactly the selected store", () => {
-  const storeId = "42111316-6908-4a9d-95dd-4566b1efca93";
-  expect(buildStoreSubmissionLink("https://portal.tldv.co.za", storeId))
-    .toBe(`https://portal.tldv.co.za/submit-request?client=${storeId}`);
-});
 
 import { parseCandidateSheetRows, describeCheckAge, formatCheckDate, undecidedExistingChecks, idKey } from "./intakeLogic.ts";
 import { latestChecksById, unconfirmedExisting, submittedAtFor } from "../../../supabase/functions/intake-public/existingChecks.ts";

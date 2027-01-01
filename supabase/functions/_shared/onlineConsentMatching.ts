@@ -15,4 +15,3 @@ export function consentMatchKind(a:ConsentIdentity,b:ConsentIdentity):'exact'|'n
  if(x[0]===y[0]&&identityDistance(x[1],y[1])+identityDistance(x[2],y[2])<=2)return 'near';
  return null;
 }
-export const allHaveOnlineConsents=(candidates:ConsentIdentity[],consents:ConsentIdentity[])=>candidates.length>0&&candidates.every(c=>consents.some(o=>consentMatchKind(c,o)!==null));

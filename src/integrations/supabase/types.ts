@@ -1621,6 +1621,7 @@ export type Database = {
           candidate_sheet: Json | null
           client_id: string | null
           consent_confirmed_at: string
+          consent_method: string
           created_at: string
           id: string
           indemnity_files: Json | null
@@ -1641,6 +1642,7 @@ export type Database = {
           candidate_sheet?: Json | null
           client_id?: string | null
           consent_confirmed_at?: string
+          consent_method?: string
           created_at?: string
           id?: string
           indemnity_files?: Json | null
@@ -1660,6 +1662,7 @@ export type Database = {
           candidate_sheet?: Json | null
           client_id?: string | null
           consent_confirmed_at?: string
+          consent_method?: string
           created_at?: string
           id?: string
           indemnity_files?: Json | null
@@ -2084,6 +2087,7 @@ export type Database = {
           compliance_flag_at: string | null
           compliance_reviewed_at: string | null
           compliance_reviewed_by: string | null
+          consent_method: string
           created_at: string
           created_by: string | null
           id: string
@@ -2120,6 +2124,7 @@ export type Database = {
           compliance_flag_at?: string | null
           compliance_reviewed_at?: string | null
           compliance_reviewed_by?: string | null
+          consent_method?: string
           created_at?: string
           created_by?: string | null
           id?: string
@@ -2155,6 +2160,7 @@ export type Database = {
           compliance_flag_at?: string | null
           compliance_reviewed_at?: string | null
           compliance_reviewed_by?: string | null
+          consent_method?: string
           created_at?: string
           created_by?: string | null
           id?: string
