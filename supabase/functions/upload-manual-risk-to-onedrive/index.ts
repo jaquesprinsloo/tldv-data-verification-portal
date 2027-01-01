@@ -182,6 +182,10 @@ Deno.serve(async (req) => {
       );
     }
 
+    // Waiting consent evidence must not be retrievable through a service-role upload proxy.
+    if (typeof storagePath === "string" && storagePath.startsWith("online-consents/") && !roles.includes("master_admin")) {
+      return new Response(JSON.stringify({ success: false, error: "Only Master Admin may mirror online consent evidence" }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
     let bytes: Uint8Array;
     if (storagePath) {
       const expectedBucket = kind === "indemnity"

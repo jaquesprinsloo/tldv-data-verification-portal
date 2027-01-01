@@ -28,8 +28,11 @@
 - [x] Stage 3: Build the universal four-phase candidate consent page and share link.
 - [x] Stage 3: Secure private uploads, server-validated acceptance, signed PDF and evidence storage.
 - [x] Stage 3: Verify validation, public isolation, signing and page behaviour.
-- [ ] Stage 4: Master Online Consents waiting tab, evidence retrieval and near-match review.
-- [ ] Stage 4: Exact matching at intake and operational candidate creation; preserve linked indemnity downloads.
-- [ ] Stage 4: Permanent evidence purge, audit history and end-to-end/security tests.
+- [x] Stage 4: Master Online Consents tab and private evidence retrieval added; mock signing, waiting display and signed PDF download exercised as a temporary test profile.
+- [x] Stage 4: Server exact matching, near/ambiguous review, transfer to processed checks and stale-save preservation added.
+- [ ] Stage 4: Exercise exact linking, intake processing, near-match approval/rejection and client-only access after Lovable Cloud recovers.
+- [x] Stage 4: Retryable files-first purge and audit history added; 58 targeted tests passed, including deletion failure safety.
+- [ ] Stage 4: Finish deployed purge/security checks after Lovable Cloud recovers; remove mock consent e7418285-0c39-4867-bae1-9dd85ae268cb and its incoming/signed/normal-bucket copies through the purge action. Its first purge stopped safely with status deleting; no mock checks, submissions or test emails were created.
+- [ ] Stage 4: Deploy the final OneDrive online-consent access safeguard when Lovable Cloud is ready.
 
 - Stage 3 tested with a temporary test profile and mock identity files: real signing, PDF retrieval, denied location, public isolation, retry and full cleanup passed. Camera capture and physical-device audio playback were not exercised.
