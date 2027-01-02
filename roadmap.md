@@ -40,3 +40,5 @@
 
 - [x] Produce a fictional redesigned consent PDF sample for review; checked all four rendered pages and corrected footer overlap. Live signed PDFs and the portal remain unchanged.
 - [x] Apply the approved consent PDF format to new signed records, including the candidate photo and full ID copy. Four regression tests pass; all four standard pages and both ID appendix pages visually checked after correcting excess spacing; deployed online-candidate-consent. No real candidate signing was performed this turn.
+- [x] Connect the TLDV Website's bookings to Appointments: dashboard card count, overview strip, Website Inbox tab (calendar still opens first). Live connection confirmed (website answered with nothing waiting); the busy-day layout was checked with fictional records.
+- [ ] Email paper trail and find-any-booking lookup wait on the TLDV Website project sharing sent emails (prompt given to the owner on 2 Jan 2027); the portal already shows them once shared.

@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { logIfClientFacing } from "@/lib/clientAudit";
 import { signOutImmediately } from "@/lib/portalSignOut";
 import { Card } from "@/components/ui/card";
-import { FileText, Users, ClipboardCheck, Lock, FileCheck, GripVertical, ShieldCheck, Bug, ClipboardList, Radio } from "lucide-react";
+import { FileText, Users, CalendarClock, Lock, FileCheck, GripVertical, ShieldCheck, Bug, ClipboardList, Radio } from "lucide-react";
 import { PermissionKey } from "@/hooks/usePermissions";
 import { Badge } from "@/components/ui/badge";
 import DebugDiagnosticsDialog from "@/components/admin/DebugDiagnosticsDialog";
@@ -17,6 +17,7 @@ import { usePreAppliCheckedNotifications } from "@/hooks/usePreAppliCheckedNotif
 import { useBadgeLastSeen } from "@/hooks/useBadgeLastSeen";
 import { useImpersonation } from "@/hooks/useImpersonation";
 import { toast } from "sonner";
+import { useWebsiteFeedSummary } from "@/hooks/useWebsiteFeed";
 
 interface PortalCard {
   key: string;
@@ -26,6 +27,8 @@ interface PortalCard {
   path: string;
   color: string;
   badge: number | null;
+  /** Shown in place of the description when something is waiting. */
+  note?: string;
   permissionKey: PermissionKey;
   requiresMasterAdmin: boolean;
 }
@@ -94,6 +97,13 @@ const AdminPortalDashboard = () => {
   const { unreadCount: preAppliCheckedUnread, markSeen: markPreAppliCheckedSeen } =
     usePreAppliCheckedNotifications(effectiveUserId, { showToast: isImpersonatingPortalUser ? false : true });
 
+  // Website bookings, enquiries and refunds waiting for TLDV: only for profiles that may open Appointments.
+  const canOpenAppointments = hasFullAccess || hasPermission(PERMISSION_KEYS.PORTAL_POLYGRAPH_VETTING);
+  const { data: websiteSummary } = useWebsiteFeedSummary(
+    authResolved && !!currentUserId && canOpenAppointments && !isClientFacingOnly && !isImpersonatingPortalUser,
+  );
+  const websiteWaiting = websiteSummary?.total ?? 0;
+
   // Fetch saved card order
   const { data: savedOrder } = useQuery({
     queryKey: ['portal-card-order'],
@@ -112,11 +122,12 @@ const AdminPortalDashboard = () => {
     {
       key: "polygraph-vetting",
       title: "Appointments",
-      description: "View and manage polygraph appointments",
-      icon: ClipboardCheck,
+      description: "Calendar, booking confirmations and website bookings",
+      icon: CalendarClock,
       path: "/admin/polygraph-vetting",
       color: "from-red-600/10 via-red-500/5 to-transparent hover:from-red-600/20 hover:via-red-500/10",
-      badge: null,
+      badge: websiteWaiting > 0 ? websiteWaiting : null,
+      note: websiteWaiting > 0 ? `${websiteWaiting} website ${websiteWaiting === 1 ? "item" : "items"} waiting` : undefined,
       permissionKey: PERMISSION_KEYS.PORTAL_POLYGRAPH_VETTING,
       requiresMasterAdmin: false
     },
@@ -186,7 +197,7 @@ const AdminPortalDashboard = () => {
       permissionKey: PERMISSION_KEYS.PORTAL_MANUAL_RISK_ASSESSMENTS,
       requiresMasterAdmin: false
     }
-  ], [pendingPolygraphCount, preAppliCheckedUnread]);
+  ], [pendingPolygraphCount, preAppliCheckedUnread, websiteWaiting]);
 
   // Compute ordered portals whenever dependencies change
   useEffect(() => {
@@ -603,9 +614,15 @@ const AdminPortalDashboard = () => {
                     <h2 className={`text-sm sm:text-lg md:text-2xl font-bold leading-tight ${hasAccess ? 'text-white' : 'text-gray-500'}`}>
                       {portal.title}
                     </h2>
-                    <p className={`text-xs sm:text-sm hidden sm:block ${hasAccess ? 'text-gray-300' : 'text-gray-600'}`}>
-                      {portal.description}
-                    </p>
+                    {portal.note && hasAccess ? (
+                      <p data-testid="portal-card-note" className="text-xs sm:text-sm hidden sm:block font-semibold text-red-400">
+                        {portal.note}
+                      </p>
+                    ) : (
+                      <p className={`text-xs sm:text-sm hidden sm:block ${hasAccess ? 'text-gray-300' : 'text-gray-600'}`}>
+                        {portal.description}
+                      </p>
+                    )}
                     {!hasAccess && (
                       <p className="text-[10px] sm:text-xs text-yellow-500/80 italic hidden sm:block">
                         Contact Master Admin for access
