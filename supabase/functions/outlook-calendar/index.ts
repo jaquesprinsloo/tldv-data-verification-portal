@@ -1,6 +1,7 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2.74.0';
 import { z } from 'npm:zod@3.25.76';
+import { optionalColours } from './optionalColours.ts';
 
 const APPOINTMENTS_PERMISSION = 'portal.polygraph_vetting';
 const GATEWAY = 'https://connector-gateway.lovable.dev/microsoft_outlook';
@@ -79,7 +80,7 @@ Deno.serve(async (req) => {
     });
     const [calendar, colours] = await Promise.all([
       readAll('/me/calendarView', query.toString()),
-      readAll('/me/outlook/masterCategories', new URLSearchParams({ '$top': '200' }).toString()),
+      optionalColours(() => readAll('/me/outlook/masterCategories', new URLSearchParams({ '$top': '200' }).toString())),
     ]);
     if (!calendar.ok) return reply(calendar);
     const events = calendar.items;
