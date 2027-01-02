@@ -26,6 +26,7 @@ interface CalendarEvent {
   notes?: string | null;
   status: string;
   sent: boolean;
+  outlookEventId?: string | null;
   outlook?: OutlookEvent;
 }
 
@@ -149,6 +150,7 @@ const AppointmentsCalendar = ({ outlookAllowed = false }: { outlookAllowed?: boo
           notes: c.special_notes,
           status: c.status,
           sent: c.status === "sent",
+          outlookEventId: c.outlook_event_id || null,
         };
       });
     },

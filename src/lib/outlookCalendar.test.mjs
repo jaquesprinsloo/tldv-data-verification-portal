@@ -23,6 +23,7 @@ test('only a matching sent invitation at the same time is hidden', () => {
   expect(isPortalDuplicate(event(),[b])).toBe(false);
   expect(isPortalDuplicate(event({iCalUId:'BC-123@tldv.co.za'}),[{...b,sent:false}])).toBe(false);
   expect(isPortalDuplicate(event({iCalUId:'BC-123@tldv.co.za'}),[{...b,time:'10:00'}])).toBe(false);
+  expect(isPortalDuplicate(event(),[{...b,outlookEventId:'o1'}])).toBe(true);
 });
 import { categoryHex, examinerCategory, eventTags, primaryHex, weekDays, monthGrid, shiftDay, isDay } from './outlookCalendar.ts';
 const cats = [

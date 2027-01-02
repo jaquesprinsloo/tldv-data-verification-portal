@@ -113,6 +113,13 @@
       "when": 1798831096983,
       "tag": "0015_submission_consent_method",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798883721132,
+      "tag": "0016_booking_confirmation_outlook_sync",
+      "breakpoints": true
     }
   ]
 }

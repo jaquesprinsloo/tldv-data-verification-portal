@@ -29,10 +29,11 @@ export function outlookOnDay(event: OutlookEvent, day: string) {
   return start < `${day}T23:59:59` && end > `${day}T00:00:00`;
 }
 
-export function isPortalDuplicate(event: OutlookEvent, bookings: { reference: string; date: string; time: string; sent: boolean }[]) {
+export function isPortalDuplicate(event: OutlookEvent, bookings: { reference: string; date: string; time: string; sent: boolean; outlookEventId?: string | null }[]) {
   const start = outlookLocal(event.start.dateTime);
   return bookings.some(b => b.sent && b.reference && start.slice(0, 10) === b.date && start.slice(11, 16) === b.time &&
-    (event.iCalUId?.toLowerCase() === `${b.reference}@tldv.co.za`.toLowerCase() ||
+    ((b.outlookEventId && event.id === b.outlookEventId) ||
+      event.iCalUId?.toLowerCase() === `${b.reference}@tldv.co.za`.toLowerCase() ||
       new RegExp(`(^|[^A-Za-z0-9-])${b.reference.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Za-z0-9-]|$)`, 'i').test(event.subject)));
 }
 // ---- Outlook colour categories ----

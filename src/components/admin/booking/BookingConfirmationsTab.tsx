@@ -34,6 +34,7 @@ import {
   FileText,
   Loader2,
   Mail,
+  RefreshCw,
   Send,
   Trash2,
 } from "lucide-react";
@@ -232,6 +233,27 @@ const BookingConfirmationsTab = ({ isMasterAdmin }: { isMasterAdmin: boolean }) 
     onError: (e: any) => toast.error(e.message),
   });
 
+  const syncOutlook = useMutation({
+    mutationFn: async (rec: any) => {
+      const { data, error } = await supabase.functions.invoke("send-booking-confirmation", {
+        body: { bookingReference: rec.booking_reference, outlookOnly: true },
+      });
+      if (error) throw error;
+      if ((data as any)?.error) throw new Error((data as any).error);
+      if (!(data as any)?.outlook?.ok) {
+        throw new Error((data as any)?.outlook?.error || "Outlook could not be updated");
+      }
+      return data;
+    },
+    onSuccess: (_data, rec) => {
+      toast.success(rec.outlook_event_id ? "Outlook appointment updated" : "Booking added to Outlook");
+      queryClient.invalidateQueries({ queryKey: ["booking-confirmations"] });
+      queryClient.invalidateQueries({ queryKey: ["appointments-calendar"] });
+      queryClient.invalidateQueries({ queryKey: ["outlook-calendar"] });
+    },
+    onError: (e: any) => toast.error(e.message || "Could not update Outlook"),
+  });
+
   const buildPdf = async () => {
     if (!docRef.current || !previewing) return null;
     if (document.fonts?.ready) {
@@ -324,9 +346,14 @@ const BookingConfirmationsTab = ({ isMasterAdmin }: { isMasterAdmin: boolean }) 
           .update({ status: "sent", sent_at: new Date().toISOString(), sent_to: to })
           .eq("id", previewing.id);
       }
-      toast.success("Booking confirmation and calendar invite sent");
+      if ((data as any)?.outlook?.ok) {
+        toast.success("Booking confirmation sent and added to Outlook");
+      } else {
+        toast.warning("Confirmation emailed. Outlook was not updated — use Sync Outlook to retry.");
+      }
       queryClient.invalidateQueries({ queryKey: ["booking-confirmations"] });
       queryClient.invalidateQueries({ queryKey: ["appointments-calendar"] });
+      queryClient.invalidateQueries({ queryKey: ["outlook-calendar"] });
       setPreviewing(null);
       setExtraRecipients("");
     } catch (e: any) {
@@ -402,7 +429,10 @@ const BookingConfirmationsTab = ({ isMasterAdmin }: { isMasterAdmin: boolean }) 
                       <TableCell>{c.candidate_quantity}</TableCell>
                       <TableCell>
                         {c.status === "sent" ? (
-                          <Badge className="bg-green-600 text-white">Sent</Badge>
+                          <>
+                            <Badge className="bg-green-600 text-white">Sent</Badge>
+                            {c.outlook_event_id && <span className="mt-1 block text-[10px] text-muted-foreground">Outlook added</span>}
+                          </>
                         ) : (
                           <Badge variant="secondary">Draft</Badge>
                         )}
@@ -424,6 +454,18 @@ const BookingConfirmationsTab = ({ isMasterAdmin }: { isMasterAdmin: boolean }) 
                         <Button variant="ghost" size="sm" onClick={() => openEdit(c)}>
                           Edit
                         </Button>
+                        {c.status === "sent" && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Sync ${c.booking_reference} to Outlook`}
+                            title={c.outlook_event_id ? "Update Outlook appointment" : "Add to Outlook"}
+                            disabled={syncOutlook.isPending}
+                            onClick={() => syncOutlook.mutate(c)}
+                          >
+                            <RefreshCw className={`h-4 w-4 ${syncOutlook.isPending && syncOutlook.variables?.id === c.id ? "animate-spin" : ""}`} />
+                          </Button>
+                        )}
                         {isMasterAdmin && (
                           <Button
                             variant="ghost"
@@ -647,7 +689,7 @@ const BookingConfirmationsTab = ({ isMasterAdmin }: { isMasterAdmin: boolean }) 
           <DialogHeader>
             <DialogTitle>Booking Confirmation</DialogTitle>
             <DialogDescription>
-              {previewing?.booking_reference} — sends the confirmation and an Outlook calendar invite.
+              {previewing?.booking_reference} — sends the confirmation and adds the appointment to the connected Outlook calendar.
             </DialogDescription>
           </DialogHeader>
 
@@ -685,7 +727,7 @@ const BookingConfirmationsTab = ({ isMasterAdmin }: { isMasterAdmin: boolean }) 
             </Button>
             <Button onClick={handleSend} disabled={sending}>
               {sending ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Send className="h-4 w-4 mr-1" />}
-              {sending ? "Sending..." : "Send & Invite"}
+              {sending ? "Sending..." : "Send & Add to Outlook"}
             </Button>
           </DialogFooter>
         </DialogContent>

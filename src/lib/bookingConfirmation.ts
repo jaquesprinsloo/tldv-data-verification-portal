@@ -20,6 +20,8 @@ export interface BookingConfirmationRecord {
   status?: string;
   sent_at?: string | null;
   sent_to?: string[];
+  outlook_event_id?: string | null;
+  outlook_synced_at?: string | null;
 }
 
 export const SERVICE_OPTIONS = [

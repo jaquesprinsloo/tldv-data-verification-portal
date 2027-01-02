@@ -135,6 +135,8 @@ export type Database = {
           examiners: string[]
           id: string
           location_label: string | null
+          outlook_event_id: string | null
+          outlook_synced_at: string | null
           polygraph_types: string[]
           scheduled_date: string
           scheduled_time: string
@@ -161,6 +163,8 @@ export type Database = {
           examiners?: string[]
           id?: string
           location_label?: string | null
+          outlook_event_id?: string | null
+          outlook_synced_at?: string | null
           polygraph_types?: string[]
           scheduled_date: string
           scheduled_time: string
@@ -186,6 +190,8 @@ export type Database = {
           examiners?: string[]
           id?: string
           location_label?: string | null
+          outlook_event_id?: string | null
+          outlook_synced_at?: string | null
           polygraph_types?: string[]
           scheduled_date?: string
           scheduled_time?: string
