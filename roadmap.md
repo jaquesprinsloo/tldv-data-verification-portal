@@ -44,3 +44,6 @@
 - [ ] Email paper trail and find-any-booking lookup wait on the TLDV Website project sharing sent emails (prompt given to the owner on 2 Jan 2027); the portal already shows them once shared.
 
 - [x] Link the connected Outlook calendar and show all events alongside app bookings. Verified six real Outlook events, refresh, signed-out refusal and invalid ranges; fictional fixtures verified personal/all-day/multi-day events, duplicates, failure states and phone layout. Seven tests pass; recurring expansion is provided by Outlook calendarView, not tested with a real recurring booking.
+
+- [x] Calendar: Outlook colour coding (events by category, bookings by examiner), Month/Week/Day views, "+N more" opens the day. Verified live with the real Outlook categories and 5 Jan 2027 events; booking colours checked with fictional bookings.
+- [ ] Outlook: colour app bookings inside Outlook (owner approved 2 Jan 2027). Sent invitations never reach the connected calendar, so this waits on the owner's answer to "add sent bookings to Outlook?".

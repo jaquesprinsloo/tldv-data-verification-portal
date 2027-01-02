@@ -42,40 +42,56 @@ Deno.serve(async (req) => {
     const key = Deno.env.get('MICROSOFT_OUTLOOK_API_KEY');
     const lovableKey = Deno.env.get('LOVABLE_API_KEY');
     if (!key || !lovableKey) return reply({ ok: false, reason: 'not_configured' });
+    const headers = { Authorization: `Bearer ${lovableKey}`, 'X-Connection-Api-Key': key,
+      Prefer: 'outlook.timezone="South Africa Standard Time"', Accept: 'application/json' };
+    // Reads every page of one Outlook list. Never returns a partial list, or forwards credentials to a provider-controlled URL.
+    const readAll = async (resource: string, search: string) => {
+      const items: unknown[] = [];
+      const visited = new Set<string>();
+      let path = `${resource}?${search}`;
+      while (path) {
+        if (visited.has(path) || visited.size >= 100) return { ok: false as const, reason: 'incomplete' };
+        visited.add(path);
+        const response = await fetch(`${GATEWAY}${path}`, { headers, redirect: 'error', signal: AbortSignal.timeout(15000) });
+        if (!response.ok) {
+          const details = await response.text();
+          console.error(`Outlook ${resource} failed [${response.status}]: ${details}`);
+          return { ok: false as const, reason: 'provider', status: response.status, details };
+        }
+        const page = await response.json();
+        if (!Array.isArray(page.value)) return { ok: false as const, reason: 'incomplete' };
+        items.push(...page.value);
+        path = '';
+        if (page['@odata.nextLink']) {
+          const next = new URL(page['@odata.nextLink']);
+          if (next.origin !== 'https://graph.microsoft.com' || next.pathname !== `/v1.0${resource}`) {
+            return { ok: false as const, reason: 'incomplete' };
+          }
+          path = `${resource}${next.search}`;
+        }
+      }
+      return { ok: true as const, items };
+    };
+
     const query = new URLSearchParams({
       startDateTime: parsed.data.start, endDateTime: parsed.data.end,
-      '$top': '250', '$select': 'id,subject,start,end,isAllDay,isCancelled,location,bodyPreview,attendees,organizer,iCalUId',
+      '$top': '250', '$select': 'id,subject,start,end,isAllDay,isCancelled,location,bodyPreview,attendees,organizer,iCalUId,categories',
     });
-    let path = `/me/calendarView?${query}`;
-    const events: unknown[] = [];
-    const visited = new Set<string>();
-    while (path) {
-      // Never return a partial month, or forward credentials to a provider-controlled URL.
-      if (visited.has(path) || visited.size >= 100) return reply({ ok: false, reason: 'incomplete' });
-      visited.add(path);
-      const response = await fetch(`${GATEWAY}${path}`, {
-        headers: { Authorization: `Bearer ${lovableKey}`, 'X-Connection-Api-Key': key,
-          Prefer: 'outlook.timezone="South Africa Standard Time"', Accept: 'application/json' },
-        redirect: 'error', signal: AbortSignal.timeout(15000),
-      });
-      if (!response.ok) {
-        const details = await response.text();
-        console.error(`Outlook calendar failed [${response.status}]: ${details}`);
-        return reply({ ok: false, reason: 'provider', status: response.status, details });
-      }
-      const page = await response.json();
-      if (!Array.isArray(page.value)) return reply({ ok: false, reason: 'incomplete' });
-      events.push(...page.value);
-      path = '';
-      if (page['@odata.nextLink']) {
-        const next = new URL(page['@odata.nextLink']);
-        if (next.origin !== 'https://graph.microsoft.com' || next.pathname !== '/v1.0/me/calendarView') {
-          return reply({ ok: false, reason: 'incomplete' });
-        }
-        path = `/me/calendarView${next.search}`;
-      }
-    }
-    return reply({ ok: true, events, fetchedAt: new Date().toISOString() });
+    const [calendar, colours] = await Promise.all([
+      readAll('/me/calendarView', query.toString()),
+      readAll('/me/outlook/masterCategories', new URLSearchParams({ '$top': '200' }).toString()),
+    ]);
+    if (!calendar.ok) return reply(calendar);
+    const events = calendar.items;
+    // Colours are an extra: the events are still shown, uncoloured, when the category list cannot be read.
+    const categories = colours.ok
+      ? colours.items.flatMap((c) => {
+        const item = c as { displayName?: unknown; color?: unknown };
+        return typeof item.displayName === 'string' && item.displayName.trim()
+          ? [{ name: item.displayName, color: typeof item.color === 'string' ? item.color : 'none' }] : [];
+      })
+      : null;
+    return reply({ ok: true, events, categories, fetchedAt: new Date().toISOString() });
   } catch (error) {
     console.error('Outlook calendar unavailable', (error as Error).name);
     return reply({ ok: false, reason: 'unavailable' });
