@@ -131,7 +131,7 @@ const PolygraphVetting = () => {
             {isMasterAdmin && <TabsTrigger value="venues" className={tabClass}><Building2 className="h-4 w-4" />Pre-Approved Venues</TabsTrigger>}
           </TabsList>
           <TabsContent value="schedule">
-            <AppointmentsCalendar />
+            <AppointmentsCalendar outlookAllowed={websiteAllowed} />
           </TabsContent>
           {websiteAllowed && (
             <TabsContent value="website">
